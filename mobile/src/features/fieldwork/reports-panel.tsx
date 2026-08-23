@@ -9,9 +9,7 @@ import { Card } from '@/components/ui/card';
 import { ErrorState } from '@/components/ui/error-state';
 import { LabeledInput } from '@/components/ui/labeled-input';
 import { LoadingState } from '@/components/ui/loading-state';
-import { PageHeader } from '@/components/ui/page-header';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { ScreenContainer } from '@/components/ui/screen-container';
 import { consolidatedReportSchema, type ConsolidatedReportFormValues } from '@/features/fieldwork/schemas';
 import { ApiError } from '@/lib/api-client';
 import * as reportsService from '@/services/reports';
@@ -23,7 +21,7 @@ const STATUS_TONE: Record<ReviewDecision, BadgeTone> = {
   rejected: 'danger',
 };
 
-export default function StudentReports() {
+export function ReportsPanel() {
   const queryClient = useQueryClient();
 
   const { data: report, isLoading, isError, refetch } = useQuery({
@@ -61,12 +59,11 @@ export default function StudentReports() {
   const isRejected = report && (report.agencyStatus === 'rejected' || report.facultyStatus === 'rejected');
 
   return (
-    <ScreenContainer scroll>
-      <PageHeader
-        icon="bar-chart-outline"
-        title="Consolidated Report"
-        description="One report covers your whole fieldwork period. It can't be edited once submitted, and your agency supervisor reviews it before your faculty supervisor does."
-      />
+    <View>
+      <Text className="mb-4 text-sm leading-5 text-slate-500">
+        One report covers your whole fieldwork period. It can&apos;t be edited once submitted, and your agency
+        supervisor reviews it before your faculty supervisor does.
+      </Text>
 
       {isLoading ? (
         <LoadingState />
@@ -159,6 +156,6 @@ export default function StudentReports() {
           />
         </Card>
       )}
-    </ScreenContainer>
+    </View>
   );
 }

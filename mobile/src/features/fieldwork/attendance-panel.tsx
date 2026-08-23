@@ -12,10 +12,8 @@ import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
 import { LabeledInput } from '@/components/ui/labeled-input';
 import { LoadingState } from '@/components/ui/loading-state';
-import { PageHeader } from '@/components/ui/page-header';
 import { PillSelect } from '@/components/ui/pill-select';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { ScreenContainer } from '@/components/ui/screen-container';
 import { attendanceSchema, type AttendanceFormValues } from '@/features/fieldwork/schemas';
 import { ApiError } from '@/lib/api-client';
 import * as attendanceService from '@/services/attendance';
@@ -32,7 +30,7 @@ const SESSION_OPTIONS: { value: AttendanceSession; label: string }[] = [
   { value: 'evening', label: 'Evening' },
 ];
 
-export default function StudentAttendance() {
+export function AttendancePanel() {
   const queryClient = useQueryClient();
 
   const { data: records, isLoading, isError, refetch } = useQuery({
@@ -67,12 +65,11 @@ export default function StudentAttendance() {
   );
 
   return (
-    <ScreenContainer scroll>
-      <PageHeader
-        icon="checkmark-done-circle-outline"
-        title="Attendance"
-        description="Record morning and evening attendance separately. Your agency supervisor reviews first, then your faculty supervisor."
-      />
+    <View>
+      <Text className="mb-4 text-sm leading-5 text-slate-500">
+        Record morning and evening attendance separately. Your agency supervisor reviews first, then your faculty
+        supervisor.
+      </Text>
 
       <Card className="mb-6">
         <Controller
@@ -144,7 +141,7 @@ export default function StudentAttendance() {
           ))}
         </View>
       )}
-    </ScreenContainer>
+    </View>
   );
 }
 

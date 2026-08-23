@@ -5,13 +5,11 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
-import { PageHeader } from '@/components/ui/page-header';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { ScreenContainer } from '@/components/ui/screen-container';
 import * as attendanceService from '@/services/attendance';
 import { useAuthStore } from '@/stores/auth-store';
 
-export default function SupervisorAttendance() {
+export function AttendanceReviewPanel() {
   const queryClient = useQueryClient();
   const user = useAuthStore((state) => state.user);
   const isAgency = user?.role === 'agency_supervisor';
@@ -28,14 +26,12 @@ export default function SupervisorAttendance() {
   });
 
   return (
-    <ScreenContainer scroll>
-      <PageHeader
-        icon="checkmark-done-circle-outline"
-        title="Attendance Review"
-        description={
-          isAgency ? 'Review attendance before it goes to the faculty supervisor.' : 'Attendance already approved by the agency supervisor.'
-        }
-      />
+    <View>
+      <Text className="mb-4 text-sm leading-5 text-slate-500">
+        {isAgency
+          ? 'Review attendance before it goes to the faculty supervisor.'
+          : 'Attendance already approved by the agency supervisor.'}
+      </Text>
 
       {isLoading ? (
         <LoadingState />
@@ -76,6 +72,6 @@ export default function SupervisorAttendance() {
           ))}
         </View>
       )}
-    </ScreenContainer>
+    </View>
   );
 }

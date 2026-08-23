@@ -14,9 +14,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
 import { LoadingState } from '@/components/ui/loading-state';
-import { PageHeader } from '@/components/ui/page-header';
 import { PrimaryButton } from '@/components/ui/primary-button';
-import { ScreenContainer } from '@/components/ui/screen-container';
 import { dailyReportSchema, type DailyReportFormValues } from '@/features/fieldwork/schemas';
 import { ApiError } from '@/lib/api-client';
 import { openAuthenticatedFile } from '@/lib/open-file';
@@ -32,7 +30,7 @@ const STATUS_TONE: Record<ReviewDecision, BadgeTone> = {
   rejected: 'danger',
 };
 
-export default function StudentDailyReports() {
+export function DailyReportsPanel() {
   const queryClient = useQueryClient();
   const accessToken = useAuthStore((state) => state.accessToken);
   const [pickedFile, setPickedFile] = useState<PickedFile | null>(null);
@@ -91,12 +89,11 @@ export default function StudentDailyReports() {
   };
 
   return (
-    <ScreenContainer scroll>
-      <PageHeader
-        icon="document-text-outline"
-        title="Daily Reports"
-        description="Upload your handwritten fieldwork report for the day as a PDF. Your agency supervisor reviews it before your faculty supervisor does."
-      />
+    <View>
+      <Text className="mb-4 text-sm leading-5 text-slate-500">
+        Upload your handwritten fieldwork report for the day as a PDF. Your agency supervisor reviews it before your
+        faculty supervisor does.
+      </Text>
 
       <Card className="mb-6">
         <Controller
@@ -159,7 +156,7 @@ export default function StudentDailyReports() {
           ))}
         </View>
       )}
-    </ScreenContainer>
+    </View>
   );
 }
 

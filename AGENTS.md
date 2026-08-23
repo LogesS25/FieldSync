@@ -69,28 +69,55 @@ implementing real functionality is not exempt from this.
   not flashy/gimmicky.
 - Loading, empty, and error states are part of the design, not an
   afterthought bolted on later.
-- **Navigation is a Drawer (sidebar), not bottom Tabs** — changed 2026-08-21
-  after explicit user feedback that bottom tabs with 8 items were unusable
-  ("too many tabs... too much for user to find what is theirs"). Both role
-  layouts (`(student)/_layout.tsx`, `(supervisor)/_layout.tsx`) use
-  `expo-router/drawer`'s `Drawer`, with a shared `useDrawerScreenOptions()`
-  hook (`lib/use-drawer-screen-options.ts`) that makes the sidebar a
-  slide-out overlay under 768px width and a permanently visible rail at or
-  above it — do not add a bottom tab bar again.
+- **Navigation is 4 bottom tabs + a header bell/avatar, not a Drawer** —
+  reworked 2026-08-23 after the Drawer sidebar (built 2026-08-21) still felt
+  cluttered: 8 flat items in one nav surface reads as "too much," regardless
+  of whether that surface is a drawer or a tab bar. The actual fix was
+  reducing the *visible nav surface itself*, via three moves — do all three
+  when adding a new screen, don't just drop it into the tab bar:
+  1. **Consolidate related screens into one tab with `SegmentedTabs`**
+     (`components/ui/segmented-tabs.tsx`) instead of giving each its own nav
+     slot. Student: Daily Reports/Attendance/Reports → one "Fieldwork" tab
+     (`(student)/fieldwork.tsx`). Supervisor: Daily Reports/Attendance/
+     Evaluations review queues → "Review" (`(supervisor)/review.tsx`);
+     Students/Team Requests/Weekly Feedback → "Team"
+     (`(supervisor)/team.tsx`). The actual screen content lives in
+     `features/fieldwork/*-panel.tsx` / `features/team/*-panel.tsx` (plain
+     components, not routes) — the tab screen just supplies one
+     `ScreenContainer` + `PageHeader` + `SegmentedTabs` and switches which
+     panel renders. `review.tsx`/`team.tsx` read an optional `?tab=` param
+     (`useLocalSearchParams`) so dashboard stat cards can deep-link into a
+     specific segment.
+  2. **Move Notifications and Account off the tab bar entirely** — a bell
+     icon with an unread-count badge and the user's avatar in the header
+     (`components/header-actions.tsx`, wired via every screen's
+     `headerRight` in `lib/use-tab-screen-options.tsx`) open `notifications`
+     and `account` respectively. Both routes still exist as real files
+     (`(student|supervisor)/notifications.tsx`, `.../account.tsx`) with
+     `options={{ href: null }}` in the layout — navigable via
+     `router.push`, just not shown as tab buttons. `account.tsx` is where
+     sign-out lives now (`components/account-screen.tsx`, shared by both
+     roles) — there's no standalone sign-out nav item anymore.
+  3. **Fold rarely-used destinations into "More"** — Competencies (student)
+     and Resources (both roles) are hidden routes reached via a "More" tab
+     that's just a menu list (`components/menu-row.tsx`), not their own tab
+     buttons.
+  Net result: 8 nav items → 4 visible tabs (Home, Fieldwork/Review,
+  Team/Students, More) per role. `lib/use-tab-screen-options.tsx` is the
+  shared bottom-tab chrome (icons, header, colors) — both
+  `(student)/_layout.tsx` and `(supervisor)/_layout.tsx` use it. Don't
+  re-add a Drawer or push a 5th item onto the tab bar; consolidate into an
+  existing tab's segments or into More instead.
 - **Reuse the shared form/state components before writing new markup.**
-  `components/ui/` now has, beyond the original set:
-  `PageHeader` (icon + title + description — the in-body header every real
-  screen uses instead of raw `text-2xl` blocks, since the Drawer's top bar
-  already carries the route name), `PillSelect` (the recurring "pick one of
-  a few" control — role/agency/supervisor/session/student pickers),
-  `FormField` (label+error/hint wrapper for non-`TextInput` controls, pairs
-  with `PillSelect`/`DateInput`), `LoadingState` and `ErrorState` (every
-  query on a real screen should render both, not just the empty-data case —
-  before this pass most screens silently showed "nothing here" on a network
-  error, which is misleading), and `StatCard` (dashboard summary tiles).
-  `components/nav-sidebar.tsx` (`NavSidebar`) is the Drawer's
-  `drawerContent` — extend its `ROUTE_ICONS` map when adding a route rather
-  than duplicating sidebar markup elsewhere.
+  `components/ui/` has: `PageHeader` (icon + title + description — the
+  in-body header every real screen uses), `SegmentedTabs` (view-switcher
+  pills — see above; distinct from `PillSelect`, which is a form-field
+  picker), `PillSelect` (the recurring "pick one of a few" form control —
+  role/agency/supervisor/session/student pickers), `FormField`
+  (label+error/hint wrapper for non-`TextInput` controls), `LoadingState`
+  and `ErrorState` (every query on a real screen should render both, not
+  just the empty-data case), and `StatCard` (dashboard summary tiles).
+  `components/menu-row.tsx` is the shared list-item for "More" screens.
 
 ---
 

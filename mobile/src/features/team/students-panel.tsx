@@ -7,8 +7,6 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
-import { PageHeader } from '@/components/ui/page-header';
-import { ScreenContainer } from '@/components/ui/screen-container';
 import * as practicumService from '@/services/practicums';
 import type { AssignedStudent, PracticumStatus } from '@/types/practicum';
 
@@ -18,19 +16,17 @@ const STATUS_TONE: Record<PracticumStatus, BadgeTone> = {
   terminated: 'danger',
 };
 
-export default function SupervisorStudents() {
+export function StudentsPanel() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['students'],
     queryFn: practicumService.listMyStudents,
   });
 
   return (
-    <ScreenContainer>
-      <PageHeader
-        icon="people-outline"
-        title="Your Students"
-        description={data ? `${data.length} student${data.length === 1 ? '' : 's'} assigned to you` : ' '}
-      />
+    <View>
+      <Text className="mb-4 text-sm leading-5 text-slate-500">
+        {data ? `${data.length} student${data.length === 1 ? '' : 's'} assigned to you` : ' '}
+      </Text>
 
       {isLoading ? (
         <LoadingState />
@@ -48,9 +44,10 @@ export default function SupervisorStudents() {
           keyExtractor={(item) => item.practicumId}
           renderItem={({ item }) => <StudentCard student={item} />}
           ItemSeparatorComponent={() => <View className="h-3" />}
+          scrollEnabled={false}
         />
       )}
-    </ScreenContainer>
+    </View>
   );
 }
 

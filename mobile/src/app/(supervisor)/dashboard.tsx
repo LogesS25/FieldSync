@@ -57,25 +57,25 @@ export default function SupervisorDashboard() {
               label="Students"
               value={students.data?.length ?? 0}
               icon="people-outline"
-              onPress={() => router.push('/(supervisor)/students')}
+              onPress={() => router.push({ pathname: '/(supervisor)/team' })}
             />
             <StatCard
               label="Attendance to review"
               value={pendingAttendance.data?.length ?? 0}
               icon="checkmark-done-circle-outline"
-              onPress={() => router.push('/(supervisor)/attendance')}
+              onPress={() => router.push({ pathname: '/(supervisor)/review', params: { tab: 'attendance' } })}
             />
             <StatCard
               label="Daily reports to review"
               value={pendingReports.data?.length ?? 0}
               icon="document-text-outline"
-              onPress={() => router.push('/(supervisor)/activities')}
+              onPress={() => router.push({ pathname: '/(supervisor)/review', params: { tab: 'daily' } })}
             />
             <StatCard
               label="Consolidated reports"
               value={pendingConsolidated.data?.length ?? 0}
               icon="bar-chart-outline"
-              onPress={() => router.push('/(supervisor)/evaluations')}
+              onPress={() => router.push({ pathname: '/(supervisor)/review', params: { tab: 'evaluations' } })}
             />
           </View>
 
