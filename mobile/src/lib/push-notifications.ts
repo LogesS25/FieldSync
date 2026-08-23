@@ -3,14 +3,26 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-  }),
-});
+// This runs at module-evaluation time (before any React rendering starts),
+// so a throw here doesn't just fail one feature — it can corrupt the whole
+// bundle's startup and produce misleading downstream errors (a real
+// incident: this crashed with "Couldn't find a navigation context" on iOS
+// Expo Go, nothing to do with navigation — that was noise from React
+// trying to recover after this line already threw). Never let a
+// module-level call into a native module go unguarded.
+try {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    }),
+  });
+} catch {
+  // Best-effort — see registerForPushNotificationsAsync below for the same
+  // philosophy applied to the rest of this module.
+}
 
 // Returns an Expo push token for this device, or null if push isn't
 // available — which is the common case until this project is linked to an
