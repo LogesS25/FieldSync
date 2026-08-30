@@ -11,7 +11,7 @@ export function listFeedbackIGave(): Promise<WeeklyFeedback[]> {
 
 export function submitFeedback(input: {
   practicumId: string;
-  weekStartDate: string;
+  feedbackDate: string;
   feedback: string;
 }): Promise<WeeklyFeedback> {
   return apiRequest<WeeklyFeedback>('/feedback', { method: 'POST', body: input });

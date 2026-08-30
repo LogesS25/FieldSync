@@ -248,8 +248,8 @@ function FeedbackReceived() {
 
   return (
     <View>
-      <Text className="mb-1 text-base font-bold text-slate-900">Weekly Feedback</Text>
-      <Text className="mb-4 text-sm text-slate-500">Feedback from your supervisors, most recent first.</Text>
+      <Text className="mb-1 text-base font-bold text-slate-900">Feedback</Text>
+      <Text className="mb-4 text-sm text-slate-500">Daily feedback from your supervisors, most recent first.</Text>
 
       {isLoading ? (
         <LoadingState compact />
@@ -257,12 +257,12 @@ function FeedbackReceived() {
         <EmptyState
           icon="chatbubble-ellipses-outline"
           title="No feedback yet"
-          description="Your supervisors' weekly feedback will show up here."
+          description="Your supervisors' daily feedback will show up here."
         />
       ) : (
         <View className="gap-3">
           {[...feedback]
-            .sort((a, b) => b.weekStartDate.localeCompare(a.weekStartDate))
+            .sort((a, b) => b.feedbackDate.localeCompare(a.feedbackDate))
             .map((entry) => (
               <FeedbackCard key={entry.id} entry={entry} />
             ))}
@@ -275,7 +275,7 @@ function FeedbackReceived() {
 function FeedbackCard({ entry }: { entry: WeeklyFeedback }) {
   return (
     <Card>
-      <Text className="mb-2 text-xs font-medium text-slate-500">Week of {entry.weekStartDate}</Text>
+      <Text className="mb-2 text-xs font-medium text-slate-500">{entry.feedbackDate}</Text>
       <Text className="text-sm text-slate-700">{entry.feedback}</Text>
     </Card>
   );

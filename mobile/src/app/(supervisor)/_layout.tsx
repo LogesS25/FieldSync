@@ -15,7 +15,7 @@ function tabIcon(active: IconName, inactive: IconName) {
 
 // Shared by Faculty and Agency Supervisors (requirements §4.2/§4.3, §12).
 // Daily Reports/Attendance/Evaluations review queues consolidate into one
-// "Review" tab (review.tsx); Students/Team Requests/Weekly Feedback
+// "Review" tab (review.tsx); Students/Team Requests/Daily (Formative) Feedback
 // consolidate into one "Team" tab (team.tsx) — each with internal segmented
 // tabs. Resources sits behind "More"; Notifications and Account are
 // reachable via the header bell/avatar as well as from More. See

@@ -33,7 +33,7 @@ export function FeedbackFormPanel() {
     formState: { errors },
   } = useForm<FeedbackFormValues>({
     resolver: zodResolver(feedbackSchema),
-    defaultValues: { weekStartDate: '', feedback: '' },
+    defaultValues: { feedbackDate: '', feedback: '' },
   });
 
   const mutation = useMutation({
@@ -41,7 +41,7 @@ export function FeedbackFormPanel() {
       feedbackService.submitFeedback({ practicumId: selectedPracticumId!, ...values }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['feedback', 'mine'] });
-      reset({ weekStartDate: '', feedback: '' });
+      reset({ feedbackDate: '', feedback: '' });
     },
   });
 
@@ -53,7 +53,7 @@ export function FeedbackFormPanel() {
   return (
     <View>
       <Text className="mb-4 text-sm leading-5 text-slate-500">
-        Give each student feedback for the week. This is required every weekend.
+        Give each student narrative feedback for the day. This is required daily.
       </Text>
 
       <Card>
@@ -74,9 +74,9 @@ export function FeedbackFormPanel() {
 
         <Controller
           control={control}
-          name="weekStartDate"
+          name="feedbackDate"
           render={({ field: { onChange, value } }) => (
-            <DateInput label="Week start date" value={value} onChange={onChange} error={errors.weekStartDate?.message} />
+            <DateInput label="Feedback date" value={value} onChange={onChange} error={errors.feedbackDate?.message} />
           )}
         />
 
@@ -86,7 +86,7 @@ export function FeedbackFormPanel() {
           render={({ field: { onChange, onBlur, value } }) => (
             <LabeledInput
               label="Feedback"
-              placeholder="How did the student do this week?"
+              placeholder="How did the student do today?"
               multiline
               numberOfLines={4}
               onBlur={onBlur}

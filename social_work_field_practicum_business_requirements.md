@@ -30,15 +30,19 @@ Daily fieldwork
     ├── Competency / fieldwork requirements
     │       → Agency approval/rejection
     │       → Faculty approval/rejection
-    ├── Feedback
+    ├── Formative Feedback (daily, narrative)
     └── Evening attendance → Agency approval → Faculty approval
+    ↓
+Interim Evaluation (university-configured timing)
+    → Competency scores (Agency + Faculty, kept separate)
     ↓
 Consolidated Report
     → Agency review
     → Faculty review
     ↓
-Evaluation
-    → Agency marks + Faculty marks
+Final / Summative Evaluation
+    → Competency + Score + Narrative Feedback + Evidence
+    → Agency + Faculty scores, weights, weighted contributions, final combined score
     ↓
 System checks university requirements
     ↓
@@ -260,6 +264,31 @@ The supervisors must receive a notification.
 
 The exact rule for whether **both supervisors must accept before fieldwork can start** should be confirmed.
 
+## 8.1 Change Requests (Post-Formation)
+
+A student can **request** a change to their assignment (e.g., their agency and/or supervisor assignment) after the practicum team is formed.
+
+Confirmed rules:
+
+- The student **cannot directly make the change** — they can only submit a request.
+- Only an **authorised faculty member or administrator** can approve the request.
+- The authorised person performs the **actual change** after approval.
+- The system must **retain the old assignment**.
+- The system must **retain the new assignment**.
+- The system must **maintain a history** of the change.
+
+```text
+Student submits change request
+            ↓
+Authorised Faculty / Administrator reviews
+            ↓
+        Approve / Reject
+            ↓
+   (if approved) Change is applied
+            ↓
+Old assignment retained + New assignment recorded + Change history maintained
+```
+
 ---
 
 # 9. Daily Fieldwork Workflow
@@ -348,7 +377,25 @@ Faculty Supervisor reviews
     Approve / Reject
 ```
 
-If the report is rejected, the exact correction/resubmission workflow is still TBD unless already defined elsewhere in this document.
+If the report is rejected, the following correction/resubmission workflow applies:
+
+```text
+Rejected
+        ↓
+Supervisor provides correction/comments
+        ↓
+Student corrects
+        ↓
+Student resubmits
+        ↓
+Status returns to Pending
+        ↓
+Fresh supervisor review
+        ↓
+Approve / Reject
+```
+
+The supervisor's correction/comments must be retained with the rejected submission.
 
 ---
 
@@ -370,22 +417,38 @@ Faculty Supervisor
     Approve / Reject
 ```
 
-The exact competency list has not yet been provided.
+The application has a default/core competency list. The stakeholder will provide this default list later — **the exact competency list is still TBD**.
 
-The exact correction/resubmission workflow after rejection has also not yet been provided.
+In addition to the default/core list, **universities can configure their own competencies**.
+
+A student can demonstrate the same competency multiple times across different fieldwork experiences/days. Each demonstration is treated as a **separate competency/evidence instance**, not a single record that gets updated.
+
+Example:
+
+```text
+Day 2 → Client Assessment (instance 1)
+Day 7 → Client Assessment (instance 2)
+```
+
+If a competency is rejected, the same correction/resubmission workflow defined in §10 applies (correction/comments retained, student resubmits, status returns to Pending, fresh review).
 
 ---
 
-# 12. Feedback
+# 12. Feedback (Formative Feedback)
 
-Both supervisors provide feedback about the student's fieldwork.
+This day-to-day feedback is the **Formative Feedback** stage of the three-stage evaluation model (see §14).
+
+Formative Feedback is:
+
+- **Daily.**
+- **Mandatory.**
+- **Narrative feedback only** — no numerical score at this stage.
+- Used for regular developmental feedback during fieldwork.
 
 Feedback is provided by:
 
 - Agency Supervisor
 - Faculty Supervisor
-
-Both the agency supervisor and faculty supervisor must provide feedback every weekend. Weekly feedback is mandatory for both supervisors.
 
 The feedback should be associated with the student's fieldwork/practicum record.
 
@@ -413,44 +476,134 @@ Faculty Supervisor reviews
     Approve / Reject
 ```
 
-If the report is rejected, the student must resubmit it. The resubmitted report goes through the approval process again.
+If the report is rejected, the supervisor's correction/comments are retained with the rejected submission, the student must resubmit it, and status returns to Pending for a fresh review. The resubmitted report goes through the approval process again.
 
 ---
 
 # 14. Evaluation
 
-The application contains an evaluation process.
+The application contains an evaluation process, structured into **three evaluation/feedback stages**.
 
-Both supervisors provide marks:
+## 14.1 Three Evaluation Stages
+
+### Stage 1 — Formative Feedback
+
+- Daily, mandatory, narrative feedback only.
+- See §12 for the full definition.
+
+### Stage 2 — Interim Evaluation
+
+- Occurs at a **university-configured mid-practicum point**. The university determines/selects the exact timing.
+- Competencies are assessed.
+- Numerical marks are given.
+- The competency list assessed comes from the configured competency list (default/core list + any university-defined competencies — see §11).
+
+### Stage 3 — Final / Summative Evaluation
+
+- Occurs **after submission of the consolidated report** (see §13).
+- Competencies are assessed.
+- Numerical marks are given.
+- Narrative feedback is provided.
+- Supporting evidence is selected (see §14.3).
+
+Both the Interim and Final/Summative stages are completed independently by:
 
 ```text
 Agency Supervisor
         ↓
-    Evaluation Mark
+    Score + Feedback (+ Evidence at Final stage)
 
 Faculty Supervisor
         ↓
-    Evaluation Mark
+    Score + Feedback (+ Evidence at Final stage)
 ```
 
-The exact evaluation criteria, rating/marks scale, weightage, and timing are **TBD**.
+## 14.2 Structured Score + Narrative Feedback
+
+At the Interim and Final stages, an evaluation captures **two separate but related parts**:
+
+- A structured **numerical score**.
+- **Qualitative/narrative feedback**.
+
+These are not interchangeable — both must be captured.
+
+## 14.3 Final Supervisor Evaluation — What Is Captured
+
+At the Final/Summative stage, for each competency, the supervisor:
+
+1. Selects/assesses a competency.
+2. Gives a numerical score.
+3. Provides narrative feedback.
+4. Selects the supporting evidence from a predefined evidence list.
+
+Example:
+
+```text
+Competency:        Client Assessment
+Score:              4/5
+Supervisor Feedback: Student communicated well and identified the client's
+                      main problem, but needs to improve assessment of the
+                      client's social and family background.
+Evidence:            Daily Report + Client Assessment Record + Supervisor Observation
+```
+
+Supported evidence types:
+
+- Daily report
+- Client assessment record
+- Supervisor observation
+- Intervention report
+- Intervention plan
+- Other university-defined evidence
+
+So the final competency assessment record captures: **Competency + Score + Narrative Feedback + Evidence**.
+
+## 14.4 Configurable Marking Scale
+
+Universities can configure the evaluation marking scale used for scoring (Interim and Final stages).
+
+Examples:
+
+- 1–5
+- 1–100
+- Other university-defined scales
+
+**Do not hard-code a universal maximum mark.** Any "out of 5" / "out of 100" values elsewhere in this document are illustrative examples only.
+
+## 14.5 Agency and Faculty Scores Stay Separate
+
+Agency supervisor and faculty supervisor scores must **remain separate even after final evaluation** — they are never collapsed into only a combined number.
+
+Example:
+
+```text
+Agency Supervisor:    80/100   Weight: 40%   Weighted contribution: 32
+Faculty Supervisor:   90/100   Weight: 60%   Weighted contribution: 54
+Final Score:          86/100
+```
+
+The system/report must continue to show, at minimum:
+
+- Agency supervisor score
+- Faculty supervisor score
+- Agency weight
+- Faculty weight
+- Each weighted contribution
+- Final combined score
 
 ## To Be Provided
 
-- Exact evaluation form.
-- Evaluation criteria.
-- Maximum marks.
-- Scoring method.
-- Agency supervisor weightage.
-- Faculty supervisor weightage.
-- How the two marks are combined.
-- Final evaluation calculation.
+- Default/core competency list (§11).
+- Exact interim-evaluation timing per university (mechanism is confirmed as university-configurable; the specific schedule per university is not a fixed business rule).
+- Exact marking-scale values per university (mechanism is confirmed as university-configurable — see §14.4).
+- Exact agency/faculty weighting values per university.
+- Full evaluation form layout beyond the fields confirmed in §14.3.
 
-Do not invent these rules.
+Do not invent values for these; the mechanisms (three stages, configurable scale, separate scores + weights) are confirmed above and must not be re-litigated.
 
 ---
 
-# 15. Attendance and Total Fieldwork Hours
+# 15. Attendance, Attendance Percentage, and Total Fieldwork Hours
 
 Attendance should automatically contribute to the student's total fieldwork hours.
 
@@ -466,18 +619,65 @@ Student Total Fieldwork Hours
 
 Only attendance that satisfies the university's approval/validation process should contribute to the final total.
 
-## TBD — Hours Calculation
+## 15.1 Attendance Percentage — Confirmed Formula
 
-The following rules have not yet been provided:
+```text
+Attendance Percentage = (Approved / Attended Sessions ÷ Scheduled Fieldwork Sessions) × 100
+```
 
-- How morning/evening attendance translates to hours.
+Example:
+
+```text
+50 scheduled sessions
+45 attended
+45 / 50 × 100 = 90%
+```
+
+The **minimum required attendance percentage remains university-configurable** — the exact minimum value is still TBD (see §16).
+
+## 15.2 Fieldwork Hours — Confirmed Source
+
+Fieldwork hours are calculated from **sign-in and sign-out data** (attendance records). The application should provide:
+
+- Daily fieldwork hours.
+- Weekly fieldwork hours.
+- Total fieldwork hours for the practicum.
+
+## 15.3 Attendance Rejection and Resubmission
+
+Attendance follows the same correction/resubmission pattern as other approval workflows (see §10, §11):
+
+```text
+Attendance submitted
+        ↓
+Supervisor reviews
+        ↓
+Rejected + correction provided
+        ↓
+Student corrects
+        ↓
+Student resubmits
+        ↓
+Pending
+        ↓
+Fresh review
+        ↓
+Approve / Reject
+```
+
+## 15.4 Missing Attendance
+
+There is **no separate special workflow** for missing attendance based on the current stakeholder decision. The important requirement is calculating total fieldwork hours from the actual sign-in/sign-out records. Do not introduce additional business rules for missing attendance beyond this.
+
+## TBD — Hours Calculation Detail
+
+The following detailed rules have not yet been provided:
+
 - Break handling.
 - Partial attendance.
 - Late arrival.
 - Early departure.
-- Missing one half of a day.
 - Holidays.
-- Corrections.
 - Whether rejected attendance contributes to hours.
 
 Do not hard-code assumptions for these rules.
@@ -486,15 +686,15 @@ Do not hard-code assumptions for these rules.
 
 # 16. Basic Requirement Checking
 
-The system should automatically check whether the student meets the basic practicum requirements defined by their university.
+The system should automatically check whether the student meets the basic practicum requirements defined by their university. Universities can configure requirements such as:
 
-Possible requirements include:
+- Minimum attendance percentage (formula confirmed — see §15.1).
+- Minimum fieldwork hours.
+- Minimum number of approved daily reports.
+- Minimum number of completed competencies.
+- Other university-defined requirements.
 
-- Minimum attendance percentage.
-- Required fieldwork hours.
-- Required fieldwork/competency completion.
-- Required reports.
-- Other university-defined checkbox/conditions.
+Universities can also configure the **practicum completion readiness percentage/threshold** — i.e., the system checks the university-defined checklist/requirements above and calculates the student's overall readiness against that configured threshold.
 
 The system should be able to identify whether a student:
 
@@ -505,7 +705,7 @@ The system should be able to identify whether a student:
 
 ## Critical TBD
 
-The exact minimum attendance percentage has **not yet been provided**.
+The exact minimum attendance percentage value, minimum fieldwork hours, minimum report count, minimum competency count, and completion-readiness threshold have **not yet been provided**.
 
 Do not assume:
 
@@ -514,7 +714,7 @@ Do not assume:
 - 85%
 - Any other fixed value
 
-The requirement must be configurable and supplied by the university.
+**Do not assume fixed requirement values.** The mechanism (university-configurable requirements + configurable readiness threshold) is confirmed above; only the specific numbers are TBD.
 
 ---
 
@@ -584,34 +784,43 @@ Daily Handwritten Report
 Student Checks Competencies
     → Agency Approval/Rejection
     → Faculty Approval/Rejection
+    → (if Rejected) Correction → Resubmit → Pending → Fresh Review
         ↓
-Feedback
+Formative Feedback (daily, mandatory, narrative only)
         ↓
 Evening Attendance
     → Agency Approval
     → Faculty Approval
+    → (if Rejected) Correction → Resubmit → Pending → Fresh Review
         ↓
 DAY COMPLETE
         ↓
 ... repeat for fieldwork period ...
         ↓
+INTERIM EVALUATION (university-configured timing)
+    → Competency scores: Agency + Faculty (kept separate)
+        ↓
 CONSOLIDATED REPORT
     → Agency Review
     → Faculty Review
+    → (if Rejected) Resubmit → Pending → Fresh Review
         ↓
-EVALUATION
-    → Agency Marks
-    → Faculty Marks
+FINAL / SUMMATIVE EVALUATION
+    → Competency + Score + Narrative Feedback + Evidence
+    → Agency Score + Faculty Score, each with weight + weighted contribution
+    → Final Combined Score
         ↓
 SYSTEM CHECKS BASIC REQUIREMENTS
-    → Attendance
-    → Fieldwork Hours
+    → Attendance % (Approved Sessions ÷ Scheduled Sessions × 100)
+    → Fieldwork Hours (from sign-in/sign-out)
     → Competencies
     → Reports
-    → University-specific requirements
+    → University-specific requirements + configurable readiness threshold
         ↓
 STUDENT PROGRESS / PRACTICUM COMPLETION
 ```
+
+Change Requests (e.g., agency/supervisor reassignment) can occur at any point after team formation and follow a separate approval flow — see §8.1.
 
 ---
 
@@ -634,22 +843,28 @@ Accepted / Rejected
 ```text
 Submitted
    ↓
-Agency Approved
+Agency Approved / Rejected
    ↓
-Faculty Approved
+Faculty Approved / Rejected
+   ↓
+(if Rejected) Correction provided → Student resubmits → back to Pending
 ```
 
-Rejection should be supported.
+Rejection and resubmission are supported (see §15.3).
 
 ## Competency
 
 ```text
-Selected
+Selected (one instance per demonstration)
    ↓
 Agency Approved / Rejected
    ↓
 Faculty Approved / Rejected
+   ↓
+(if Rejected) Correction provided → Student resubmits → back to Pending
 ```
+
+The same competency may have multiple independent instances (see §11).
 
 ## Consolidated Report
 
@@ -659,18 +874,30 @@ Submitted
 Agency Approved / Rejected
    ↓
 Faculty Approved / Rejected
+   ↓
+(if Rejected) Student resubmits → back to Pending
 ```
 
-## Evaluation
+## Evaluation (per stage — Interim and Final/Summative)
 
 ```text
 Pending
    ↓
-Agency Marked
+Agency: Score + Feedback (+ Evidence at Final stage)
 +
-Faculty Marked
+Faculty: Score + Feedback (+ Evidence at Final stage)
    ↓
-Complete
+Complete (scores remain separate — see §14.5)
+```
+
+## Change Request
+
+```text
+Requested
+   ↓
+Approved / Rejected (by authorised faculty/administrator)
+   ↓
+(if Approved) Applied — old + new assignment retained, history maintained
 ```
 
 ## Manual
@@ -693,21 +920,21 @@ Exact manual lifecycle is TBD.
 
 The following requirements are not finalized:
 
-- Exact minimum attendance percentage.
-- Exact university basic requirements.
+- Exact minimum attendance percentage value (formula is confirmed — see §15.1).
+- Exact university basic requirements/values (mechanism confirmed — see §16).
 - Exact checkbox conditions.
 - Exact fieldwork components.
 - Exact fieldwork categories.
-- Exact competency/fieldwork requirement list.
-- Exact competency rubric.
-- Exact evaluation form.
-- Exact evaluation marks.
-- How agency and faculty marks are combined.
-- Exact attendance-to-hours calculation.
+- Default/core competency list (universities-can-also-configure-their-own is confirmed — see §11).
+- Exact competency rubric detail beyond score + narrative + evidence (see §14.3).
+- Exact marking-scale values per university (mechanism confirmed — see §14.4).
+- Exact agency/faculty weighting values per university (that weights + weighted contributions must be shown separately is confirmed — see §14.5).
+- Exact interim-evaluation timing per university (mechanism confirmed as university-configurable — see §14.1).
+- Exact attendance-to-hours calculation detail (break handling, partial attendance, late arrival, early departure, holidays — see §15).
 - Consolidated report deadline (university-set; exact per-university value TBD).
 - Supervision frequency and exact supervision workflow, if applicable.
 - Manual versioning/replacement rules.
-- Correction/resubmission rules after rejection of the daily handwritten report (consolidated report resubmission is defined — see §13).
+- Who counts as an "authorised faculty member" for approving change requests, beyond administrators (see §8.1).
 
 ---
 
@@ -715,21 +942,22 @@ The following requirements are not finalized:
 
 Before treating the workflows as final, clarify:
 
-1. Can university requirements differ between universities?
-2. Can a student change the selected agency after the team is formed?
-3. Can a student change supervisors after the team is formed?
-4. Must both supervisors accept before fieldwork can start?
-5. What happens if one supervisor accepts and the other rejects?
-6. Does every morning attendance require both approvals?
-7. Does every evening attendance require both approvals?
-8. What happens if one supervisor approves attendance and the other rejects it?
-9. What happens when a competency is rejected?
-10. Can students edit a rejected record?
-11. Can students resubmit rejected records? (Resolved for the consolidated report — see §13 — still open for other record types.)
-12. What exactly counts toward total fieldwork hours?
-13. What happens if only morning or only evening attendance is recorded?
-14. What exactly does the basic-requirement check determine?
-15. What is the final definition of practicum completion?
+1. Can university requirements differ between universities? — **Resolved:** yes, requirements are university-configurable (see §16).
+2. Can a student change the selected agency after the team is formed? — **Resolved:** via a Change Request, approved by authorised faculty/administrator only (see §8.1).
+3. Can a student change supervisors after the team is formed? — **Resolved:** same Change Request mechanism (see §8.1).
+4. Must both supervisors accept before fieldwork can start? — Still open.
+5. What happens if one supervisor accepts and the other rejects? — Still open.
+6. Does every morning attendance require both approvals? — Still open (workflow shows both approve — see §9.1 — but the "what if only one approves" edge case is unconfirmed).
+7. Does every evening attendance require both approvals? — Still open (same caveat as above).
+8. What happens if one supervisor approves attendance and the other rejects it? — Still open.
+9. What happens when a competency is rejected? — **Resolved:** correction/resubmission workflow applies (see §11).
+10. Can students edit a rejected record? — **Resolved:** students correct and resubmit; the record returns to Pending for fresh review (see §10, §11, §15.3).
+11. Can students resubmit rejected records? — **Resolved:** yes, universally, for daily reports, competencies, attendance, and the consolidated report (see §10, §11, §13, §15.3).
+12. What exactly counts toward total fieldwork hours? — **Partially resolved:** hours are calculated from sign-in/sign-out attendance data (daily/weekly/total — see §15.2); detailed edge-case rules (breaks, late arrival, etc.) remain TBD.
+13. What happens if only morning or only evening attendance is recorded? — Still open (no special "missing attendance" workflow is required per §15.4, but the effect on that day's hours/percentage specifically is not detailed).
+14. What exactly does the basic-requirement check determine? — **Resolved:** university-configured requirements (attendance %, hours, reports, competencies, other) checked against a university-configured readiness threshold (see §16).
+15. What is the final definition of practicum completion? — Still open beyond the requirement-checking mechanism confirmed in §16.
+16. Who exactly qualifies as an "authorised faculty member" for approving change requests? — Still open (see §8.1, §20).
 
 ---
 
@@ -748,9 +976,9 @@ Claude Code / developers should follow these rules:
 1. **Do not invent missing business rules.**
 2. **Do not hard-code TBD values.**
 3. University-specific requirements must be configurable.
-4. The exact attendance percentage is TBD and must not be assumed.
-5. Exact competency criteria are TBD until provided.
-6. Exact evaluation scoring is TBD until provided.
+4. The attendance percentage formula is confirmed (§15.1); the exact minimum-percentage value is TBD and must not be assumed.
+5. The default/core competency list is TBD until provided; universities may also configure their own competencies (§11).
+6. The three-stage evaluation model, configurable marking scale, and separate agency/faculty scoring are confirmed (§14); exact scale values and weightings per university are TBD until provided.
 7. Exact report formats are TBD until provided, except where explicitly resolved in this document (the consolidated report has no predefined format — see §13).
 8. Where the workflow is ambiguous, flag the ambiguity instead of silently deciding it.
 9. Keep business logic separate from UI/technical implementation.

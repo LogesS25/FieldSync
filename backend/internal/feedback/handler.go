@@ -27,9 +27,9 @@ func (h *Handler) RegisterRoutes(r gin.IRouter, jwtSecret string) {
 }
 
 type submitRequest struct {
-	PracticumID   string `json:"practicumId" binding:"required,uuid"`
-	WeekStartDate string `json:"weekStartDate" binding:"required"`
-	Feedback      string `json:"feedback" binding:"required"`
+	PracticumID  string `json:"practicumId" binding:"required,uuid"`
+	FeedbackDate string `json:"feedbackDate" binding:"required"`
+	Feedback     string `json:"feedback" binding:"required"`
 }
 
 func (h *Handler) submit(c *gin.Context) {
@@ -44,9 +44,9 @@ func (h *Handler) submit(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid practicumId"})
 		return
 	}
-	weekStart, err := db.ParseDate(req.WeekStartDate)
+	feedbackDate, err := db.ParseDate(req.FeedbackDate)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "weekStartDate must be YYYY-MM-DD"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "feedbackDate must be YYYY-MM-DD"})
 		return
 	}
 	supervisorID, err := auth.CurrentUserID(c)
@@ -55,7 +55,7 @@ func (h *Handler) submit(c *gin.Context) {
 		return
 	}
 
-	entry, err := h.service.Submit(c.Request.Context(), practicumID, supervisorID, weekStart, req.Feedback)
+	entry, err := h.service.Submit(c.Request.Context(), practicumID, supervisorID, feedbackDate, req.Feedback)
 	if err != nil {
 		if errors.Is(err, ErrNotAssignedSupervisor) {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
@@ -63,7 +63,7 @@ func (h *Handler) submit(c *gin.Context) {
 		}
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			c.JSON(http.StatusConflict, gin.H{"error": "you've already submitted feedback for this student for that week"})
+			c.JSON(http.StatusConflict, gin.H{"error": "you've already submitted feedback for this student for that day"})
 			return
 		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not submit feedback"})
@@ -105,11 +105,11 @@ func (h *Handler) listMine(c *gin.Context) {
 
 func toResponse(entry sqlcgen.WeeklyFeedback) gin.H {
 	return gin.H{
-		"id":            db.UUIDToString(entry.ID),
-		"practicumId":   db.UUIDToString(entry.PracticumID),
-		"supervisorId":  db.UUIDToString(entry.SupervisorID),
-		"weekStartDate": db.DateToStringPtr(entry.WeekStartDate),
-		"feedback":      entry.Feedback,
+		"id":           db.UUIDToString(entry.ID),
+		"practicumId":  db.UUIDToString(entry.PracticumID),
+		"supervisorId": db.UUIDToString(entry.SupervisorID),
+		"feedbackDate": db.DateToStringPtr(entry.FeedbackDate),
+		"feedback":     entry.Feedback,
 	}
 }
 

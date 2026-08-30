@@ -62,9 +62,9 @@ func TestSubmitHandler_RequiresSupervisorRole(t *testing.T) {
 	}
 
 	rec := doJSON(t, r, http.MethodPost, "/feedback", tokenFor(t, student), map[string]string{
-		"practicumId":   db.UUIDToString(fakeID),
-		"weekStartDate": "2026-01-04",
-		"feedback":      "Should be rejected.",
+		"practicumId":  db.UUIDToString(fakeID),
+		"feedbackDate": "2026-01-04",
+		"feedback":     "Should be rejected.",
 	})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusForbidden, rec.Body.String())
@@ -95,9 +95,9 @@ func TestFullFeedbackFlow_SubmitThenStudentSees(t *testing.T) {
 	}
 
 	submitRec := doJSON(t, r, http.MethodPost, "/feedback", tokenFor(t, faculty), map[string]string{
-		"practicumId":   db.UUIDToString(practicum.ID),
-		"weekStartDate": "2026-01-04",
-		"feedback":      "Good communication with the agency this week.",
+		"practicumId":  db.UUIDToString(practicum.ID),
+		"feedbackDate": "2026-01-04",
+		"feedback":     "Good communication with the agency this week.",
 	})
 	if submitRec.Code != http.StatusCreated {
 		t.Fatalf("submit status = %d, want %d; body = %s", submitRec.Code, http.StatusCreated, submitRec.Body.String())

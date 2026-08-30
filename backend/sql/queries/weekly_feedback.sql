@@ -1,5 +1,5 @@
 -- name: CreateWeeklyFeedback :one
-INSERT INTO weekly_feedback (practicum_id, supervisor_id, week_start_date, feedback)
+INSERT INTO weekly_feedback (practicum_id, supervisor_id, feedback_date, feedback)
 VALUES ($1, $2, $3, $4)
 RETURNING *;
 
@@ -10,7 +10,7 @@ SELECT wf.*
 FROM weekly_feedback wf
 JOIN practicums p ON p.id = wf.practicum_id
 WHERE p.student_id = $1
-ORDER BY wf.week_start_date DESC, wf.created_at DESC;
+ORDER BY wf.feedback_date DESC, wf.created_at DESC;
 
 -- name: ListFeedbackFromSupervisor :many
-SELECT * FROM weekly_feedback WHERE supervisor_id = $1 ORDER BY week_start_date DESC;
+SELECT * FROM weekly_feedback WHERE supervisor_id = $1 ORDER BY feedback_date DESC;

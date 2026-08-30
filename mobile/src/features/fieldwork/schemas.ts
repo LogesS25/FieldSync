@@ -37,7 +37,7 @@ export const teamRequestSchema = z.object({
 export type TeamRequestFormValues = z.infer<typeof teamRequestSchema>;
 
 export const feedbackSchema = z.object({
-  weekStartDate: isoDate,
+  feedbackDate: isoDate,
   feedback: z.string().min(1, 'Feedback is required'),
 });
 export type FeedbackFormValues = z.infer<typeof feedbackSchema>;

@@ -491,6 +491,25 @@ implementing real functionality is not exempt from this.
     writes `extra.eas.projectId` into `app.json`. In-app notifications work
     regardless, with or without this step.
 
+- **Formative Feedback cadence fix (2026-08-30)** — business requirements
+  were updated from stakeholder Q&A confirming feedback is **daily**, not
+  weekly (see `social_work_field_practicum_business_requirements.md` §12,
+  §14.1 "Formative Feedback"). The `weekly_feedback` table/feature (built
+  under migration `0006`, back when the doc still said "weekly") enforced a
+  `UNIQUE(practicum_id, supervisor_id, week_start_date)` constraint that
+  actively blocked more than one submission per week — the opposite of the
+  confirmed requirement. Migration `0011` renames `week_start_date` →
+  `feedback_date` and changes the unique constraint to one row per
+  `(practicum, supervisor, day)`. `internal/feedback` (service, handler,
+  tests) and mobile (`types/feedback.ts`, `services/feedback.ts`,
+  `features/fieldwork/schemas.ts`, `features/team/feedback-form-panel.tsx`,
+  `app/(student)/supervision.tsx`) updated to match. The `weekly_feedback`
+  table/query names and the `WeeklyFeedback` Go/TS type names were
+  deliberately left as-is (cosmetic rename only, not required for
+  correctness) — don't read that as the feature still being weekly.
+  Verified: `go build`/`go vet`/`go test ./...` and `npx tsc --noEmit`/
+  `npm run lint` both clean.
+
 ### In progress
 _(nothing currently)_
 
@@ -591,4 +610,11 @@ environment" means "safe to expose to real users."
   Expo Go (must be **SDK 54** — check Expo Go's supported version before
   bumping the Expo SDK). Requires `mobile/.env` with `EXPO_PUBLIC_API_URL` —
   use your LAN IP (not `localhost`) when testing on a physical device.
+  **This IP silently goes stale on every Wi-Fi reconnect** (DHCP
+  reassignment) and looks like every single API call failing at once with
+  no obvious cause — it bit us three separate times before we automated it.
+  `scripts/update-lan-ip.js` auto-detects the current LAN IPv4 and rewrites
+  `.env`; it runs automatically via the `prestart`/`preandroid`/`preios` npm
+  hooks, so **always use `npm start` (not `npx expo start` directly)** —
+  `npx` bypasses npm lifecycle hooks and skips the auto-update.
 - Full endpoint list and run instructions: [`README.md`](./README.md).

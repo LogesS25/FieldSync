@@ -5,7 +5,7 @@
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
     "@react-native-community/datetimepicker": "8.4.4",
-    "@react-navigation/drawer": "^7.13.9",
+    "@react-navigation/native": "^7.1.8",
     "@tanstack/react-query": "^5.101.4",
     "expo": "~54.0.0",
     "expo-constants": "~18.0.14",
@@ -42,9 +42,12 @@
     "typescript": "~5.9.2"
   },
   "scripts": {
+    "prestart": "node ./scripts/update-lan-ip.js",
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
+    "preandroid": "node ./scripts/update-lan-ip.js",
     "android": "expo start --android",
+    "preios": "node ./scripts/update-lan-ip.js",
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint"
