@@ -612,9 +612,35 @@ environment" means "safe to expose to real users."
   use your LAN IP (not `localhost`) when testing on a physical device.
   **This IP silently goes stale on every Wi-Fi reconnect** (DHCP
   reassignment) and looks like every single API call failing at once with
-  no obvious cause — it bit us three separate times before we automated it.
-  `scripts/update-lan-ip.js` auto-detects the current LAN IPv4 and rewrites
-  `.env`; it runs automatically via the `prestart`/`preandroid`/`preios` npm
-  hooks, so **always use `npm start` (not `npx expo start` directly)** —
+  no obvious cause — it bit us four separate times before we automated it.
+  `scripts/update-lan-ip.js` handles this automatically on every `npm
+  start`/`android`/`ios` (via the `prestart`/`preandroid`/`preios` npm
+  hooks) — **always use `npm start`, not `npx expo start` directly**, since
   `npx` bypasses npm lifecycle hooks and skips the auto-update.
+  - **What the script actually does (2026-08-30 update):** it first tries
+    this machine's mDNS hostname (`<hostname>.local`), which — unlike a raw
+    IP — stays constant across Wi-Fi reconnects, so once it works this whole
+    class of bug stops recurring. It verifies this with a *real* multicast
+    DNS query on the wire (224.0.0.251:5353), not `dns.lookup()` — Windows'
+    `dns.lookup('<own-hostname>.local')` succeeds trivially via an
+    own-hostname shortcut even when nothing is actually publishing mDNS on
+    the network (confirmed while building this: it returned a link-local
+    IPv6 address useless to any other device), so that API can't be trusted
+    here. It also cross-checks the mDNS answer against the real detected
+    Wi-Fi IP before trusting it — this machine's WSL virtual adapter
+    (`vEthernet (WSL ...)`) answers mDNS queries too, on its own private
+    `172.x` address, which would silently route the phone to an address
+    that only exists inside this machine. Only when the mDNS answer matches
+    the real Wi-Fi IP does it write the hostname into `.env`; otherwise it
+    falls back to raw-IP auto-detection like before, so the script never
+    leaves you stuck.
+  - **mDNS requires one-time setup on Windows, done by the human (not
+    Claude — this is a system/security setting):** Settings > Network &
+    Internet > Wi-Fi > (your network) > set the network profile to
+    **Private** (not Public), then confirm **Network Discovery** is on.
+    Windows only runs its mDNS responder (`FDResPub`/`fdPHost` services) and
+    answers `<hostname>.local` queries under those conditions. Until that's
+    done, the script's real-mDNS-query check will keep failing safely and
+    falling back to the raw IP — check the console output from `npm start`
+    to see which path it took.
 - Full endpoint list and run instructions: [`README.md`](./README.md).
