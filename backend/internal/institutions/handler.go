@@ -7,11 +7,15 @@
 package institutions
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/fieldsync/backend/internal/auth"
 	"github.com/fieldsync/backend/internal/db"
@@ -30,10 +34,45 @@ func (h *Handler) RegisterRoutes(r gin.IRouter, jwtSecret string) {
 	group := r.Group("/institutions", auth.RequireAuth(jwtSecret), auth.RequireRole("administrator"))
 	group.POST("", h.create)
 	group.GET("", h.list)
+	group.PUT("/:institutionId/consolidated-report-deadline", h.setConsolidatedReportDeadline)
 
 	// Unauthenticated: the registration screen needs to show a university
 	// picker before the user has an account.
 	r.GET("/public/institutions", h.list)
+}
+
+func (h *Handler) setConsolidatedReportDeadline(c *gin.Context) {
+	id, err := db.ParseUUID(c.Param("institutionId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid institution id"})
+		return
+	}
+	var req struct {
+		Deadline json.RawMessage `json:"deadline" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "deadline is required; pass null to clear it"})
+		return
+	}
+	var deadline *time.Time
+	if err := json.Unmarshal(req.Deadline, &deadline); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "deadline must be an RFC 3339 timestamp or null"})
+		return
+	}
+	var value pgtype.Timestamptz
+	if deadline != nil {
+		value = pgtype.Timestamptz{Time: deadline.UTC(), Valid: true}
+	}
+	deadlineValue, err := h.queries.SetConsolidatedReportDeadline(c.Request.Context(), sqlcgen.SetConsolidatedReportDeadlineParams{ID: id, Deadline: value})
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "institution not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not update deadline"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"deadline": deadlineValue})
 }
 
 type createInstitutionRequest struct {

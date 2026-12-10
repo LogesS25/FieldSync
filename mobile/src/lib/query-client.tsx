@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { type PropsWithChildren, useState } from 'react';
+import { type PropsWithChildren, useEffect, useState } from 'react';
+
+import { useAuthStore } from '@/stores/auth-store';
 
 export function AppQueryProvider({ children }: PropsWithChildren) {
   const [client] = useState(
@@ -13,6 +15,10 @@ export function AppQueryProvider({ children }: PropsWithChildren) {
         },
       }),
   );
+
+  useEffect(() => useAuthStore.subscribe((current, previous) => {
+    if (current.user?.id !== previous.user?.id) client.clear();
+  }), [client]);
 
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

@@ -19,8 +19,10 @@ func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
 }
 
-func (h *Handler) RegisterRoutes(r gin.IRouter) {
-	r.POST("/auth/register", h.register)
+func (h *Handler) RegisterRoutes(r gin.IRouter, allowRegistration bool) {
+	if allowRegistration {
+		r.POST("/auth/register", h.register)
+	}
 	r.POST("/auth/login", h.login)
 	r.POST("/auth/refresh", h.refresh)
 	r.POST("/auth/logout", h.logout)
@@ -123,8 +125,12 @@ func (h *Handler) refresh(c *gin.Context) {
 	}
 
 	session, err := h.service.Refresh(c.Request.Context(), req.RefreshToken)
-	if err != nil {
+	if errors.Is(err, ErrInvalidRefreshToken) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": ErrInvalidRefreshToken.Error()})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "could not refresh the session. Please try again."})
 		return
 	}
 

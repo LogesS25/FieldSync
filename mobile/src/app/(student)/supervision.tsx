@@ -8,6 +8,7 @@ import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { DateInput } from '@/components/ui/date-input';
 import { EmptyState } from '@/components/ui/empty-state';
+import { ErrorState } from '@/components/ui/error-state';
 import { FormField } from '@/components/ui/form-field';
 import { LabeledInput } from '@/components/ui/labeled-input';
 import { LoadingState } from '@/components/ui/loading-state';
@@ -15,10 +16,13 @@ import { PageHeader } from '@/components/ui/page-header';
 import { PillSelect } from '@/components/ui/pill-select';
 import { PrimaryButton } from '@/components/ui/primary-button';
 import { ScreenContainer } from '@/components/ui/screen-container';
+import { SectionTitle } from '@/components/ui/section-title';
 import { teamRequestSchema, type TeamRequestFormValues } from '@/features/fieldwork/schemas';
+import { AssignmentChangesPanel } from '@/features/team/assignment-changes-panel';
 import { ApiError } from '@/lib/api-client';
 import * as directoryService from '@/services/directory';
 import * as feedbackService from '@/services/feedback';
+import * as practicumService from '@/services/practicums';
 import * as teamRequestsService from '@/services/teamrequests';
 import type { TeamRequest, TeamRequestDecision } from '@/types/fieldwork';
 import type { WeeklyFeedback } from '@/types/feedback';
@@ -32,33 +36,43 @@ const DECISION_TONE: Record<TeamRequestDecision, BadgeTone> = {
 export default function StudentTeam() {
   const queryClient = useQueryClient();
 
-  const { data: requests, isLoading: requestsLoading } = useQuery({
+  const requestsQuery = useQuery({
     queryKey: ['team-requests', 'me'],
     queryFn: teamRequestsService.listMyTeamRequests,
   });
 
-  const hasFormedTeam = requests?.some((r) => r.formedPracticumId);
+  const { data: requests, isLoading: requestsLoading } = requestsQuery;
+  const practicum = useQuery({
+    queryKey: ['practicums', 'me'],
+    queryFn: practicumService.getMyPracticum,
+    retry: (attempt, err) => !(err instanceof ApiError && err.status === 404) && attempt < 1,
+    staleTime: 0,
+  });
+  const hasFormedTeam = Boolean(practicum.data);
+  const hasNoPracticum = practicum.error instanceof ApiError && practicum.error.status === 404;
+  const practicumError = practicum.isError && !hasNoPracticum && !hasFormedTeam;
 
-  const { data: agencies, isLoading: agenciesLoading } = useQuery({
+  const agenciesQuery = useQuery({
     queryKey: ['agencies', 'mine'],
     queryFn: directoryService.listMyAgencies,
-    enabled: !hasFormedTeam,
+    enabled: hasNoPracticum,
   });
-  const { data: facultyList, isLoading: facultyLoading } = useQuery({
+  const facultyQuery = useQuery({
     queryKey: ['faculty-supervisors', 'mine'],
     queryFn: teamRequestsService.listMyFacultySupervisors,
-    enabled: !hasFormedTeam,
+    enabled: hasNoPracticum,
   });
-  const { data: components, isLoading: componentsLoading } = useQuery({
+  const componentsQuery = useQuery({
     queryKey: ['fieldwork-components', 'mine'],
     queryFn: directoryService.listMyFieldworkComponents,
-    enabled: !hasFormedTeam,
+    enabled: hasNoPracticum,
   });
 
   const {
     control,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors },
   } = useForm<TeamRequestFormValues>({
     resolver: zodResolver(teamRequestSchema),
@@ -73,11 +87,18 @@ export default function StudentTeam() {
   });
 
   const selectedAgencyId = watch('agencyId');
-  const { data: agencySupervisors, isLoading: agencySupervisorsLoading } = useQuery({
+  const agencySupervisorsQuery = useQuery({
     queryKey: ['agency-supervisors', selectedAgencyId],
     queryFn: () => teamRequestsService.listAgencySupervisors(selectedAgencyId),
     enabled: !!selectedAgencyId,
   });
+
+  const { data: agencies, isLoading: agenciesLoading } = agenciesQuery;
+  const { data: facultyList, isLoading: facultyLoading } = facultyQuery;
+  const { data: components, isLoading: componentsLoading } = componentsQuery;
+  const { data: agencySupervisors, isLoading: agencySupervisorsLoading } = agencySupervisorsQuery;
+  const directory = [agenciesQuery, facultyQuery, componentsQuery];
+  const directoryError = directory.some((query) => query.isError);
 
   const mutation = useMutation({
     mutationFn: teamRequestsService.createTeamRequest,
@@ -92,167 +113,179 @@ export default function StudentTeam() {
     <ScreenContainer scroll>
       <PageHeader
         icon="people-circle-outline"
-        title="Your Practicum Team"
-        description="Pick an agency and both supervisors. Your team forms once both accept."
+        title="Your team"
+        description={hasFormedTeam ? 'Track your placement and read feedback from your supervisors.'
+          : 'Your team forms once your agency and faculty supervisors both accept.'}
       />
 
-      {requestsLoading ? (
-        <LoadingState compact />
-      ) : requests && requests.length > 0 ? (
-        <View className="mb-6 gap-3">
-          {requests.map((request) => (
-            <TeamRequestCard key={request.id} request={request} />
-          ))}
+      <View className="gap-7 lg:flex-row lg:items-start">
+        <View className="min-w-0 lg:flex-[1.15]">
+          {requestsLoading || practicum.isLoading ? <LoadingState compact /> : requestsQuery.isError || practicumError ? (
+            <ErrorState title="Could not load your team" onRetry={() => {
+              requestsQuery.refetch();
+              practicum.refetch();
+            }} />
+          ) : (
+            <>
+              {requests?.length ? (
+                <View className="mb-5 gap-2">
+                  <SectionTitle title={hasFormedTeam ? 'Practicum placement' : 'Team requests'} />
+                  {requests.map((request) => <TeamRequestCard key={request.id} request={request} />)}
+                </View>
+              ) : null}
+              {hasFormedTeam ? <AssignmentChangesPanel /> : directoryError ? (
+                <ErrorState title="Could not load the directory" onRetry={() => directory.forEach((query) => query.refetch())} />
+              ) : (
+                <Card>
+                  <SectionTitle title="Set up your placement" />
+                  <FormField label="Agency" error={errors.agencyId?.message}>
+                    {agenciesLoading ? (
+                      <LoadingState compact />
+                    ) : (
+                      <Controller
+                        control={control}
+                        name="agencyId"
+                        render={({ field: { onChange, value } }) => (
+                          <PillSelect
+                            options={(agencies ?? []).map((agency) => ({ value: agency.id, label: agency.name }))}
+                            value={value}
+                            onChange={(agencyID) => {
+                              if (value !== agencyID) setValue('agencySupervisorId', '');
+                              onChange(agencyID);
+                            }}
+                          />
+                        )}
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField label="Faculty Supervisor" error={errors.facultySupervisorId?.message}>
+                    {facultyLoading ? (
+                      <LoadingState compact />
+                    ) : (
+                      <Controller
+                        control={control}
+                        name="facultySupervisorId"
+                        render={({ field: { onChange, value } }) => (
+                          <PillSelect
+                            options={(facultyList ?? []).map((faculty) => ({ value: faculty.id, label: faculty.fullName }))}
+                            value={value}
+                            onChange={onChange}
+                          />
+                        )}
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField
+                    label="Agency Supervisor"
+                    error={errors.agencySupervisorId?.message}
+                    hint={!selectedAgencyId ? 'Pick an agency first.' : undefined}
+                  >
+                    {!selectedAgencyId ? null : agencySupervisorsLoading ? (
+                      <LoadingState compact />
+                    ) : agencySupervisorsQuery.isError ? (
+                      <ErrorState title="Could not load agency supervisors" onRetry={() => agencySupervisorsQuery.refetch()} />
+                    ) : (
+                      <Controller
+                        control={control}
+                        name="agencySupervisorId"
+                        render={({ field: { onChange, value } }) => (
+                          <PillSelect
+                            options={(agencySupervisors ?? []).map((sup) => ({ value: sup.id, label: sup.fullName }))}
+                            value={value}
+                            onChange={onChange}
+                          />
+                        )}
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField label="Fieldwork Component" error={errors.fieldworkComponentId?.message}>
+                    {componentsLoading ? (
+                      <LoadingState compact />
+                    ) : (
+                      <Controller
+                        control={control}
+                        name="fieldworkComponentId"
+                        render={({ field: { onChange, value } }) => (
+                          <PillSelect
+                            options={(components ?? []).map((component) => ({ value: component.id, label: component.name }))}
+                            value={value}
+                            onChange={onChange}
+                          />
+                        )}
+                      />
+                    )}
+                  </FormField>
+
+                  <Controller
+                    control={control}
+                    name="fieldworkDescription"
+                    render={({ field: { onChange, onBlur, value } }) => (
+                      <LabeledInput
+                        label="Fieldwork"
+                        placeholder="Describe the fieldwork you'll be doing"
+                        multiline
+                        numberOfLines={3}
+                        onBlur={onBlur}
+                        onChangeText={onChange}
+                        value={value}
+                        error={errors.fieldworkDescription?.message}
+                      />
+                    )}
+                  />
+
+                  <Controller
+                    control={control}
+                    name="startDate"
+                    render={({ field: { onChange, value } }) => (
+                      <DateInput label="Start date" value={value} onChange={onChange} error={errors.startDate?.message} />
+                    )}
+                  />
+
+                  {mutation.isError ? (
+                    <View className="mb-4 flex-row items-center gap-2 rounded-xl bg-rose-50 px-4 py-3">
+                      <Ionicons name="alert-circle-outline" size={16} color="#e11d48" />
+                      <Text className="flex-1 text-sm text-rose-600">
+                        {mutation.error instanceof ApiError ? mutation.error.message : 'Something went wrong. Please try again.'}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <PrimaryButton
+                    label="Send Team Request"
+                    onPress={onSubmit}
+                    disabled={mutation.isPending}
+                    loading={mutation.isPending}
+                  />
+                </Card>
+              )}
+            </>
+          )}
         </View>
-      ) : null}
-
-      {hasFormedTeam ? (
-        <EmptyState
-          icon="people-circle-outline"
-          title="Your team is formed"
-          description="You already have an active practicum team."
-        />
-      ) : (
-        <Card>
-          <FormField label="Agency" error={errors.agencyId?.message}>
-            {agenciesLoading ? (
-              <LoadingState compact />
-            ) : (
-              <Controller
-                control={control}
-                name="agencyId"
-                render={({ field: { onChange, value } }) => (
-                  <PillSelect
-                    options={(agencies ?? []).map((agency) => ({ value: agency.id, label: agency.name }))}
-                    value={value}
-                    onChange={onChange}
-                  />
-                )}
-              />
-            )}
-          </FormField>
-
-          <FormField label="Faculty Supervisor" error={errors.facultySupervisorId?.message}>
-            {facultyLoading ? (
-              <LoadingState compact />
-            ) : (
-              <Controller
-                control={control}
-                name="facultySupervisorId"
-                render={({ field: { onChange, value } }) => (
-                  <PillSelect
-                    options={(facultyList ?? []).map((faculty) => ({ value: faculty.id, label: faculty.fullName }))}
-                    value={value}
-                    onChange={onChange}
-                  />
-                )}
-              />
-            )}
-          </FormField>
-
-          <FormField
-            label="Agency Supervisor"
-            error={errors.agencySupervisorId?.message}
-            hint={!selectedAgencyId ? 'Pick an agency first.' : undefined}
-          >
-            {!selectedAgencyId ? null : agencySupervisorsLoading ? (
-              <LoadingState compact />
-            ) : (
-              <Controller
-                control={control}
-                name="agencySupervisorId"
-                render={({ field: { onChange, value } }) => (
-                  <PillSelect
-                    options={(agencySupervisors ?? []).map((sup) => ({ value: sup.id, label: sup.fullName }))}
-                    value={value}
-                    onChange={onChange}
-                  />
-                )}
-              />
-            )}
-          </FormField>
-
-          <FormField label="Fieldwork Component" error={errors.fieldworkComponentId?.message}>
-            {componentsLoading ? (
-              <LoadingState compact />
-            ) : (
-              <Controller
-                control={control}
-                name="fieldworkComponentId"
-                render={({ field: { onChange, value } }) => (
-                  <PillSelect
-                    options={(components ?? []).map((component) => ({ value: component.id, label: component.name }))}
-                    value={value}
-                    onChange={onChange}
-                  />
-                )}
-              />
-            )}
-          </FormField>
-
-          <Controller
-            control={control}
-            name="fieldworkDescription"
-            render={({ field: { onChange, onBlur, value } }) => (
-              <LabeledInput
-                label="Fieldwork"
-                placeholder="Describe the fieldwork you'll be doing"
-                multiline
-                numberOfLines={3}
-                onBlur={onBlur}
-                onChangeText={onChange}
-                value={value}
-                error={errors.fieldworkDescription?.message}
-              />
-            )}
-          />
-
-          <Controller
-            control={control}
-            name="startDate"
-            render={({ field: { onChange, value } }) => (
-              <DateInput label="Start date" value={value} onChange={onChange} error={errors.startDate?.message} />
-            )}
-          />
-
-          {mutation.isError ? (
-            <View className="mb-4 flex-row items-center gap-2 rounded-xl bg-rose-50 px-4 py-3">
-              <Ionicons name="alert-circle-outline" size={16} color="#e11d48" />
-              <Text className="flex-1 text-sm text-rose-600">
-                {mutation.error instanceof ApiError ? mutation.error.message : 'Something went wrong. Please try again.'}
-              </Text>
-            </View>
-          ) : null}
-
-          <PrimaryButton
-            label="Send Team Request"
-            onPress={onSubmit}
-            disabled={mutation.isPending}
-            loading={mutation.isPending}
-          />
-        </Card>
-      )}
-
-      <View className="mt-8">
-        <FeedbackReceived />
+        <View className="min-w-0 lg:flex-1">
+          <FeedbackReceived />
+        </View>
       </View>
     </ScreenContainer>
   );
 }
 
 function FeedbackReceived() {
-  const { data: feedback, isLoading } = useQuery({
+  const { data: feedback, isLoading, isError, refetch } = useQuery({
     queryKey: ['feedback', 'me'],
     queryFn: feedbackService.listFeedbackForMe,
   });
 
   return (
     <View>
-      <Text className="mb-1 text-base font-bold text-slate-900">Feedback</Text>
-      <Text className="mb-4 text-sm text-slate-500">Daily feedback from your supervisors, most recent first.</Text>
+      <SectionTitle title="Formative feedback" description="Daily feedback from your supervisors." />
 
       {isLoading ? (
         <LoadingState compact />
+      ) : isError ? (
+        <ErrorState title="Could not load feedback" onRetry={() => refetch()} />
       ) : !feedback || feedback.length === 0 ? (
         <EmptyState
           icon="chatbubble-ellipses-outline"
@@ -284,8 +317,11 @@ function FeedbackCard({ entry }: { entry: WeeklyFeedback }) {
 function TeamRequestCard({ request }: { request: TeamRequest }) {
   return (
     <Card>
-      <Text className="mb-2 text-sm text-slate-600">{request.fieldworkDescription}</Text>
-      <View className="flex-row gap-2">
+      <View className="mb-2 flex-row flex-wrap items-center justify-between gap-2">
+        <Text className="shrink text-[15px] font-semibold text-slate-900">{request.fieldworkDescription}</Text>
+        {request.formedPracticumId ? <Badge label="Team formed" tone="success" /> : null}
+      </View>
+      <View className="flex-row flex-wrap gap-2">
         <Badge label={`Faculty: ${request.facultyDecision}`} tone={DECISION_TONE[request.facultyDecision]} />
         <Badge label={`Agency: ${request.agencyDecision}`} tone={DECISION_TONE[request.agencyDecision]} />
       </View>

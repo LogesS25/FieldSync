@@ -10,9 +10,6 @@ export default function RootLayout() {
   usePushRegistration();
 
   return (
-    // The (student)/(supervisor) Drawer navigators need a GestureHandlerRootView
-    // ancestor for their swipe-to-open gesture and internal panning — without
-    // it the drawer still renders but gestures silently no-op.
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AppQueryProvider>
         <Stack screenOptions={{ headerShown: false }}>

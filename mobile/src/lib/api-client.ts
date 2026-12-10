@@ -35,7 +35,7 @@ function rawFetch(path: string, options: RequestOptions, accessToken: string | n
 
 // Concurrent 401s share a single in-flight refresh instead of each firing
 // their own /auth/refresh call (which would race to rotate the same token).
-let refreshInFlight: Promise<string | null> | null = null;
+let refreshInFlight: { token: string; result: Promise<string | null> } | null = null;
 
 function refreshAccessToken(): Promise<string | null> {
   const { refreshToken, setSession, clearSession } = useAuthStore.getState();
@@ -43,34 +43,43 @@ function refreshAccessToken(): Promise<string | null> {
     return Promise.resolve(null);
   }
 
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
+  if (refreshInFlight?.token !== refreshToken) {
+    const result = (async () => {
       try {
         const response = await rawFetch('/auth/refresh', { method: 'POST', body: { refreshToken } }, null);
-        if (!response.ok) {
+        if (useAuthStore.getState().refreshToken !== refreshToken) return null;
+        if (response.status === 401) {
           clearSession();
           return null;
         }
+        if (!response.ok) throw await responseError(response);
         const data = (await response.json()) as RefreshResponse;
+        if (useAuthStore.getState().refreshToken !== refreshToken) return null;
         setSession(data.user, data.accessToken, data.refreshToken);
         return data.accessToken;
-      } catch {
-        clearSession();
-        return null;
       } finally {
-        refreshInFlight = null;
+        if (refreshInFlight?.token === refreshToken) refreshInFlight = null;
       }
     })();
+    refreshInFlight = { token: refreshToken, result };
   }
 
-  return refreshInFlight;
+  return refreshInFlight.result;
+}
+
+async function responseError(response: Response): Promise<ApiError> {
+  if (response.headers.get('content-type')?.includes('application/json')) {
+    const payload = await response.json().catch(() => null);
+    if (typeof payload?.error === 'string') return new ApiError(response.status, payload.error);
+  }
+  return new ApiError(response.status, response.statusText || 'The request could not be completed.');
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { accessToken } = useAuthStore.getState();
+  const { accessToken, user } = useAuthStore.getState();
   let response = await rawFetch(path, options, accessToken);
 
-  if (response.status === 401 && path !== '/auth/refresh' && path !== '/auth/login') {
+  if (response.status === 401 && user && useAuthStore.getState().user?.id === user.id && path !== '/auth/refresh' && path !== '/auth/login') {
     const newAccessToken = await refreshAccessToken();
     if (newAccessToken) {
       response = await rawFetch(path, options, newAccessToken);
@@ -78,8 +87,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   if (!response.ok) {
-    const message = await response.text().catch(() => response.statusText);
-    throw new ApiError(response.status, message);
+    throw await responseError(response);
   }
 
   if (response.status === 204) {
@@ -103,10 +111,10 @@ function rawUpload(path: string, formData: FormData, accessToken: string | null)
 // JSON-encoded and must not set Content-Type manually (fetch derives the
 // boundary from the FormData itself).
 export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
-  const { accessToken } = useAuthStore.getState();
+  const { accessToken, user } = useAuthStore.getState();
   let response = await rawUpload(path, formData, accessToken);
 
-  if (response.status === 401) {
+  if (response.status === 401 && user && useAuthStore.getState().user?.id === user.id) {
     const newAccessToken = await refreshAccessToken();
     if (newAccessToken) {
       response = await rawUpload(path, formData, newAccessToken);
@@ -114,8 +122,7 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
   }
 
   if (!response.ok) {
-    const message = await response.text().catch(() => response.statusText);
-    throw new ApiError(response.status, message);
+    throw await responseError(response);
   }
 
   return response.json() as Promise<T>;

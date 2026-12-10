@@ -7,9 +7,7 @@ interface CardProps extends PropsWithChildren {
 
 export function Card({ children, className }: CardProps) {
   return (
-    <View
-      className={`rounded-2xl border border-slate-100 bg-white p-5 shadow-sm shadow-slate-200 ${className ?? ''}`}
-    >
+    <View className={`rounded-[22px] border border-slate-200 bg-paper p-4 shadow-sm shadow-slate-200/40 sm:p-5 ${className ?? ''}`}>
       {children}
     </View>
   );

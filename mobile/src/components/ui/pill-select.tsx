@@ -16,15 +16,18 @@ interface PillSelectProps<T extends string> {
 // same instead of each reimplementing the same Pressable/View markup.
 export function PillSelect<T extends string>({ options, value, onChange }: PillSelectProps<T>) {
   return (
-    <View className="flex-row flex-wrap gap-2">
+    <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
       {options.map((option) => {
         const selected = value === option.value;
         return (
           <Pressable
             key={option.value}
+            accessibilityRole="radio"
+            aria-checked={selected}
+            accessibilityState={{ checked: selected }}
             onPress={() => onChange(option.value)}
-            className={`rounded-full border px-4 py-2.5 active:opacity-80 ${
-              selected ? 'border-brand-600 bg-brand-600' : 'border-slate-200 bg-white'
+            className={`min-h-11 justify-center rounded-xl border px-4 py-2.5 active:opacity-80 ${
+              selected ? 'border-brand-600 bg-brand-600' : 'border-slate-200 bg-canvas'
             }`}
           >
             <Text className={`text-sm font-medium ${selected ? 'text-white' : 'text-slate-600'}`}>{option.label}</Text>

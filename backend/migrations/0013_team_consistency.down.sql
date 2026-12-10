@@ -1,0 +1,1 @@
+DROP INDEX practicums_one_active_per_student;

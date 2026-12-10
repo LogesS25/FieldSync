@@ -18,8 +18,9 @@ docker-compose.yml   Local PostgreSQL for development
 ## Prerequisites
 
 - Node.js **>= 20.19.4**
-- Go >= 1.22
-- Docker Desktop (for local PostgreSQL)
+- Go >= 1.26.4
+- [SQLC](https://docs.sqlc.dev/en/stable/overview/install.html)
+- Docker with Compose (for local PostgreSQL)
 - The mobile app targets **Expo SDK 54** — use a matching Expo Go client
   version, or `npm start` + press `w` to test in a browser instead.
 
@@ -39,15 +40,23 @@ with other local projects) with database/user/password `fieldsync`.
 ```bash
 cd backend
 cp .env.example .env
-# apply migrations in order (PowerShell: use `Get-Content file | docker exec -i ...`
-# instead of `<` — PowerShell doesn't support input redirection)
-docker exec -i fieldsync-postgres psql -U fieldsync -d fieldsync < migrations/0001_init_users.up.sql
-docker exec -i fieldsync-postgres psql -U fieldsync -d fieldsync < migrations/0002_refresh_tokens.up.sql
-docker exec -i fieldsync-postgres psql -U fieldsync -d fieldsync < migrations/0003_practicum.up.sql
-docker exec -i fieldsync-postgres psql -U fieldsync -d fieldsync < migrations/0004_fieldwork.up.sql
-docker exec -i fieldsync-postgres psql -U fieldsync -d fieldsync < migrations/0005_business_model_rework.up.sql
+```
+
+On a fresh PostgreSQL database, run the version-tracked migration command,
+then generate the queries and start the API.
+
+```bash
+go run ./cmd/migrate
+sqlc generate
 go run ./cmd/api
 ```
+
+The migration command serializes deploy jobs, checks the applied SQL
+checksums, and applies pending migrations in one transaction. For local
+databases previously migrated by hand, apply confirmed unapplied SQL
+revisions in order until their schema can be reconciled with the ledger.
+Restore and rollback procedures still need verification in each hosted
+environment.
 
 The API listens on `http://localhost:8090`. Verify it's up:
 
@@ -67,17 +76,22 @@ sqlc generate
 ```bash
 cd mobile
 cp .env.example .env
-npm install
-npm start
+npm ci
+npm run web
 ```
 
-Then press `w` for web, or scan the QR code with Expo Go for a device.
+To test on a phone, run `npm start` and scan the QR code with Expo Go.
 
 If testing on a physical device, `localhost` in `mobile/.env` won't reach
 your machine — set `EXPO_PUBLIC_API_URL` to your machine's LAN IP instead
 (e.g. `http://192.168.x.x:8090`), and make sure the phone is on the same
 Wi-Fi network. A full `npm start` restart is required after changing `.env`
 (env vars are baked in at bundler start, not hot-reloaded).
+
+## Stakeholder pilot
+
+See the [pilot release runbook](./docs/PILOT_RELEASE.md) for HTTPS hosting,
+operator provisioning, and iOS TestFlight and Google Play distribution.
 
 ## Authentication
 
@@ -141,56 +155,146 @@ Once formed:
   placement/agency, and assigned supervisors in one response.
 - `GET /students` (faculty/agency supervisor) — assigned students with their
   institution and current agency.
+- `POST /assignment-changes` (student) — body: `agencyId`,
+  `facultySupervisorId`, `agencySupervisorId`, and `reason`.
+  Submit the desired full assignment. `GET /assignment-changes/me` lists
+  student request history.
+- `GET /assignment-changes/pending` and `POST /assignment-changes/:id/review`
+  (administrator) — review body: `decision` (`approved` or `rejected`).
+  An administrator associated with a university can only review its
+  practicums. Approval ends the replaced assignments and preserves them in
+  history.
+
+Migration `0013` requires one active practicum per student. If it reports
+existing duplicates, reconcile the affected active records before retrying.
+To identify them, query `practicums` grouped by `student_id` for active rows
+with a count above one.
 
 ## Student Fieldwork
 
-Self-service, student-only, always scoped to the caller's own active
-practicum (never a client-supplied student ID). Requires a formed practicum
-team, or returns `409 Conflict`.
+Creating attendance and reports requires a formed practicum team. Student
+endpoints use the signed-in student's identity. Supervisor reviews require
+an assignment to the record's practicum.
 
 - `POST /daily-reports` (student, `multipart/form-data`) — fields:
   `reportDate` (`YYYY-MM-DD`), `file` (PDF only, 20 MiB max). The
   handwritten daily fieldwork report (business requirements §10). One per
-  (student, date); no edit/resubmit — the doc leaves correction-after-
-  rejection explicitly TBD for this record type.
+  (student, date).
 - `GET /daily-reports` (student), `GET /daily-reports/pending` (supervisor,
   same agency-then-faculty visibility rule as attendance).
 - `GET /daily-reports/:id/file` — downloads the PDF. Only the owning
   student or an assigned supervisor on that report's practicum may fetch
   it; everyone else gets `403 Forbidden`.
 - `POST /daily-reports/:id/agency-review`, `POST /daily-reports/:id/faculty-review`
-  — body: `{ "decision": "approved" | "rejected" }`. Same sequential rule as
-  attendance review.
+  — body: `decision`, the record’s `revision`, and `comment` when rejecting.
+- `POST /daily-reports/:id/resubmit` (owning student, multipart) — a positive
+  `revision` and a replacement PDF in `file`. The original PDF and correction
+  are retained. Both reviews restart at pending.
 - `POST /attendance` — body: `attendanceDate`, `session` (`"morning"` |
-  `"evening"`), `hours?` (0–24, optional — hours-to-total calculation is
-  explicitly TBD, not computed here). One record per (date, session).
+  `"evening"`), `hours?` (0.01 to 24, optional).
+  One record per (date, session).
 - `GET /attendance` (student) / `GET /attendance/pending` (assigned
   supervisor) — the latter only shows records ready for *that* supervisor:
   agency supervisors see agency-pending records, faculty supervisors only
-  see records the agency has already approved.
+  see records the agency has already approved. Responses include the record
+  `revision` and the current `rejectionComment`, if available.
 - `POST /attendance/:id/agency-review`, `POST /attendance/:id/faculty-review`
-  — body: `{ "decision": "approved" | "rejected" }`. Faculty review before
-  agency approval returns `409 Conflict` (sequential, not independent).
+  — body: `decision` (`"approved"` or `"rejected"`), the record's `revision`,
+  and `comment` when rejecting. Faculty review requires agency approval first.
+  Requests without a revision apply only to the original submission.
+- `POST /attendance/:id/resubmit` (owning student) — body: `revision`,
+  `attendanceDate`, `session`, `hours?`. Either supervisor's rejection
+  qualifies. The API retains the rejected submission's correction and sends
+  the updated record back through agency and faculty review. Conflicting
+  date/session or stale revision returns `409 Conflict`.
 - `POST /consolidated-reports` (student) — body: `summary`. One per
   practicum (`409 Conflict` on a second submission).
 - `GET /consolidated-reports/me` (student), `GET /consolidated-reports/pending`
   (supervisor, same agency-then-faculty visibility rule as attendance)
 - `POST /consolidated-reports/:id/agency-review`,
-  `POST /consolidated-reports/:id/faculty-review` — same sequential rule as
-  attendance review.
-- `POST /consolidated-reports/:id/resubmit` (student) — body: `summary`.
+  `POST /consolidated-reports/:id/faculty-review` — body: `decision`,
+  `revision`, and `comment` when rejecting.
+- `POST /consolidated-reports/:id/resubmit` (student) — body: `summary` and `revision`.
   Only valid once the report has been rejected by either reviewer; resets
   both review statuses to pending and re-runs the same agency-then-faculty
-  approval sequence.
+  approval sequence. The previous summary and correction remain in history.
+- `PUT /institutions/:id/consolidated-report-deadline` (administrator) —
+  body: `deadline` as an RFC 3339 timestamp or `null` to clear it.
+  `GET /consolidated-reports/deadline` shows the deadline to the student.
+  The deadline applies to initial submissions. Rejected reports can be corrected after it.
+
+## Competencies
+
+- `GET` and `POST /institutions/:institutionId/competencies`
+  (administrator) list and create catalog entries. Creation accepts
+  `name` and optional `description`. A university-scoped administrator
+  manages the catalog for their university.
+- `PATCH /institutions/:institutionId/competencies/:id` accepts one or more of
+  `name`, `description`, and `active`. An inactive item stays in past
+  records and stops accepting new demonstrations.
+- `GET /competencies/mine` (student) returns the active university catalog.
+  `POST /competency-demonstrations` accepts `competencyId`, `demonstratedOn`
+  (YYYY-MM-DD), and optional `evidence` notes. A student can submit multiple
+  demonstrations of the same competency, including on the same day.
+- `GET /competency-demonstrations` (student) lists their demonstrations.
+  `GET /competency-demonstrations/pending` lists the caller’s current
+  supervisor review queue. `POST /competency-demonstrations/:id/review`
+  accepts `revision`, `decision`, and `comment` when rejecting.
+  Faculty review follows agency approval.
+- `POST /competency-demonstrations/:id/resubmit` (owning student) accepts
+  `revision`, `demonstratedOn`, and optional `evidence`. Both reviews start
+  again at pending. `GET /competency-demonstrations/:id/history` returns the
+  owning student’s archived evidence and correction comments.
+
+Students open **Competencies** from Home or More. Supervisors open
+**Review → Competencies**. Catalog management uses the administrator API
+while the administrator UI is pending.
+
+## Evaluations
+
+- Administrators use `GET /institutions/:id/evaluation-policy` and
+  `PUT /institutions/:id/evaluation-policy`. Set `interimAfterDays` (days after
+  practicum start), `minimumScore`, `maximumScore`, `agencyWeight`,
+  `facultyWeight`, and optionally `evidenceTypes`. Weights are percentages
+  that add to 100. Set up the university’s competency catalog before marking.
+- Students use `GET /evaluations/me/:stage`. Assigned supervisors use
+  `GET /practicums/:id/evaluations/:stage` and
+  `POST /practicums/:id/evaluations/:stage/marks` with `competencyId`,
+  `score`, `feedback`, and `evidenceTypes` for final marks.
+- `interim` opens at the configured point. `final` opens after consolidated
+  report submission. The first assessment pins the stage’s catalog and
+  scoring policy. Combined scores are calculated per competency once
+  both supervisors submit. In the app, open **More → Evaluations**.
+
+## Attendance and readiness
+
+- Attendance creation and correction accept optional paired `signedInAt`
+  and `signedOutAt` RFC 3339 timestamps. Sign-out must follow sign-in.
+  Corrections retain the original timestamps in the rejection history.
+  The app’s time pickers use the attendance date and the device’s time zone.
+- Administrators can read and replace the university’s minimums using
+  `GET /institutions/:id/readiness-policy` and
+  `PUT /institutions/:id/readiness-policy`. Fields are
+  `minimumAttendancePercent`, `minimumDailyReports`, and
+  `minimumCompetencies`. A missing or null field leaves that minimum unset.
+- Administrators list a practicum schedule at
+  `GET /practicums/:id/scheduled-sessions` and add or remove a session using
+  `PUT` or `DELETE /practicums/:id/scheduled-sessions/:date/:session`.
+  Use `YYYY-MM-DD` and `morning` or `evening`.
+- Students use `GET /readiness/me` or **More → Readiness**. Attendance is
+  doubly approved scheduled sessions divided by all configured sessions.
+  A competency counts once if any demonstration is approved by both
+  supervisors. Official hours and overall completion depend on the
+  outstanding university rules.
 
 ## Feedback
 
-Mandatory weekly feedback from both assigned supervisors, tied to the
+Mandatory daily formative feedback from both assigned supervisors, tied to the
 practicum record (business requirements §12).
 
 - `POST /feedback` (faculty/agency supervisor) — body: `practicumId`,
-  `weekStartDate`, `feedback`. Requires the caller be an assigned supervisor
-  on that practicum; one entry per (practicum, supervisor, week).
+  `feedbackDate`, `feedback`. The caller must be assigned to the practicum.
+  Each supervisor can submit one entry per practicum per day.
 - `GET /feedback` (student) — all feedback from both supervisors across the
   student's practicum(s).
 - `GET /feedback/mine` (supervisor) — feedback the caller has submitted.
@@ -238,6 +342,10 @@ notifications — works exactly the same.
 
 ## Development
 
+For `APP_ENV=production`, set `CORS_ALLOWED_ORIGINS` to a comma-separated
+list of explicit HTTPS web origins. Local development permits all origins
+when the list is empty. The server ignores proxy forwarding headers.
+
 - `npm run lint` (in `mobile/`) — ESLint via Expo's config
 - `go build ./...` / `gofmt -l .` (in `backend/`) — build and format check
 
@@ -266,11 +374,8 @@ enough to be worth testing beyond typecheck/lint/manual verification.
 
 ## Project phases
 
-See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) §10 for the original
-phase roadmap and §3a for the 2026-08-20 business-model rework that changed
-Phase 3 (supervisor assignment → student-initiated team requests) and
-Phase 4 (attendance/reports) — both now match the updated business
-requirements. See `AGENTS.md` for current status and what's still deferred
-(Competency system, Evaluation marks, push notifications — all blocked on
-stakeholder-supplied criteria the requirements doc explicitly says not to
-invent).
+See [AGENTS.md](./AGENTS.md#status) for shipped features and the
+[release checklist](./AGENTS.md#release-todo) for the path to stakeholder testing. The
+[architecture document](./docs/ARCHITECTURE.md) records the original roadmap
+and redesign. The [business requirements](./social_work_field_practicum_business_requirements.md)
+cover the current workflows and remaining stakeholder decisions.

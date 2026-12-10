@@ -11,7 +11,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
+	"os"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
@@ -40,12 +43,23 @@ func (s *Service) Upload(ctx context.Context, institutionID, uploaderID pgtype.U
 		return sqlcgen.Manual{}, err
 	}
 
-	return s.queries.UpsertManual(ctx, sqlcgen.UpsertManualParams{
+	manual, err := s.queries.UpsertManual(ctx, sqlcgen.UpsertManualParams{
 		InstitutionID:    institutionID,
 		FilePath:         filePath,
 		OriginalFilename: originalFilename,
 		UploadedBy:       uploaderID,
 	})
+	if err != nil {
+		var rejected *pgconn.PgError
+		if errors.As(err, &rejected) {
+			if removeErr := s.storage.Remove(filePath); removeErr != nil {
+				log.Printf("manuals: could not remove file for rejected upload: %v", removeErr)
+			}
+		}
+		return manual, err
+	}
+	s.cleanObsoleteFiles(ctx, institutionID)
+	return manual, nil
 }
 
 func (s *Service) List(ctx context.Context) ([]sqlcgen.Manual, error) {
@@ -53,7 +67,32 @@ func (s *Service) List(ctx context.Context) ([]sqlcgen.Manual, error) {
 }
 
 func (s *Service) Delete(ctx context.Context, institutionID pgtype.UUID) error {
-	return s.queries.DeleteManual(ctx, institutionID)
+	if err := s.queries.DeleteManual(ctx, institutionID); err != nil {
+		return err
+	}
+	s.cleanObsoleteFiles(ctx, institutionID)
+	return nil
+}
+
+func (s *Service) cleanObsoleteFiles(ctx context.Context, institutionID pgtype.UUID) {
+	paths, err := s.queries.ListObsoleteManualFiles(ctx, institutionID)
+	if err != nil {
+		log.Printf("manuals: could not list obsolete files: %v", err)
+		return
+	}
+	removed := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if err := s.storage.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("manuals: could not remove obsolete file: %v", err)
+			continue
+		}
+		removed = append(removed, path)
+	}
+	if len(removed) > 0 {
+		if err := s.queries.AcknowledgeObsoleteManualFiles(ctx, removed); err != nil {
+			log.Printf("manuals: could not acknowledge obsolete files: %v", err)
+		}
+	}
 }
 
 func (s *Service) GetForUser(ctx context.Context, callerID pgtype.UUID) (sqlcgen.Manual, error) {

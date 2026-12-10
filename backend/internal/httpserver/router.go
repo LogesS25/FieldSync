@@ -3,6 +3,7 @@ package httpserver
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -13,15 +14,18 @@ import (
 	"github.com/fieldsync/backend/internal/agencies"
 	"github.com/fieldsync/backend/internal/attendance"
 	"github.com/fieldsync/backend/internal/auth"
+	"github.com/fieldsync/backend/internal/competencies"
 	"github.com/fieldsync/backend/internal/config"
 	"github.com/fieldsync/backend/internal/dailyreports"
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
+	"github.com/fieldsync/backend/internal/evaluations"
 	"github.com/fieldsync/backend/internal/feedback"
 	"github.com/fieldsync/backend/internal/fieldworkcomponents"
 	"github.com/fieldsync/backend/internal/institutions"
 	"github.com/fieldsync/backend/internal/manuals"
 	"github.com/fieldsync/backend/internal/notifications"
 	"github.com/fieldsync/backend/internal/practicums"
+	"github.com/fieldsync/backend/internal/readiness"
 	"github.com/fieldsync/backend/internal/reports"
 	"github.com/fieldsync/backend/internal/storage"
 	"github.com/fieldsync/backend/internal/teamrequests"
@@ -30,17 +34,21 @@ import (
 
 func NewRouter(pool *pgxpool.Pool, cfg *config.Config) (*gin.Engine, error) {
 	if cfg.Env == "production" {
+		if len(cfg.AllowedOrigins) == 0 {
+			return nil, fmt.Errorf("production CORS origins are required")
+		}
 		gin.SetMode(gin.ReleaseMode)
 	}
 
 	r := gin.New()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		return nil, err
+	}
 	r.Use(gin.Logger(), gin.Recovery())
 
-	// Permissive CORS for local development so the Expo web target (a
-	// different origin/port) can call the API. Tighten this to an explicit
-	// origin allowlist before deploying anywhere real.
 	r.Use(cors.New(cors.Config{
-		AllowAllOrigins: true,
+		AllowAllOrigins: cfg.Env != "production" && len(cfg.AllowedOrigins) == 0,
+		AllowOrigins:    cfg.AllowedOrigins,
 		AllowMethods:    []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
 		AllowHeaders:    []string{"Origin", "Content-Type", "Authorization"},
 	}))
@@ -49,7 +57,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) (*gin.Engine, error) {
 
 	queries := sqlcgen.New(pool)
 	authService := auth.NewService(queries, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
-	auth.NewHandler(authService).RegisterRoutes(r)
+	auth.NewHandler(authService).RegisterRoutes(r, cfg.Env != "production")
 	users.NewHandler(queries).RegisterRoutes(r, cfg.JWTSecret)
 	institutions.NewHandler(queries).RegisterRoutes(r, cfg.JWTSecret)
 	agencies.NewHandler(queries).RegisterRoutes(r, cfg.JWTSecret)
@@ -57,13 +65,16 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) (*gin.Engine, error) {
 
 	notificationsService := notifications.NewService(queries)
 	notifications.NewHandler(notificationsService).RegisterRoutes(r, cfg.JWTSecret)
+	competencies.NewHandler(competencies.NewService(queries, notificationsService)).RegisterRoutes(r, cfg.JWTSecret)
+	evaluations.NewHandler(evaluations.NewService(queries)).RegisterRoutes(r, cfg.JWTSecret)
+	readiness.NewHandler(readiness.NewService(queries)).RegisterRoutes(r, cfg.JWTSecret)
 	feedback.NewHandler(feedback.NewService(queries, notificationsService)).RegisterRoutes(r, cfg.JWTSecret)
 
 	practicumsService := practicums.NewService(queries)
 	practicums.NewHandler(practicumsService).RegisterRoutes(r, cfg.JWTSecret)
 	attendance.NewHandler(attendance.NewService(queries, practicumsService, notificationsService)).RegisterRoutes(r, cfg.JWTSecret)
 	reports.NewHandler(reports.NewService(queries, practicumsService, notificationsService)).RegisterRoutes(r, cfg.JWTSecret)
-	teamrequests.NewHandler(teamrequests.NewService(queries, practicumsService, notificationsService)).RegisterRoutes(r, cfg.JWTSecret)
+	teamrequests.NewHandler(teamrequests.NewService(queries, notificationsService)).RegisterRoutes(r, cfg.JWTSecret)
 
 	store, err := storage.New(cfg.StorageDir)
 	if err != nil {

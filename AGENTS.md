@@ -69,29 +69,26 @@ implementing real functionality is not exempt from this.
   not flashy/gimmicky.
 - Loading, empty, and error states are part of the design, not an
   afterthought bolted on later.
-- **Navigation is 4 bottom tabs + a header bell/avatar, not a Drawer** —
-  reworked 2026-08-23 after the Drawer sidebar (built 2026-08-21) still felt
-  cluttered: 8 flat items in one nav surface reads as "too much," regardless
-  of whether that surface is a drawer or a tab bar. The actual fix was
-  reducing the *visible nav surface itself*, via three moves — do all three
-  when adding a new screen, don't just drop it into the tab bar:
+- **Navigation has four primary destinations with a header bell and avatar.**
+  The four-destination model was introduced in August 2026. Use the
+  following patterns when adding a screen:
   1. **Consolidate related screens into one tab with `SegmentedTabs`**
      (`components/ui/segmented-tabs.tsx`) instead of giving each its own nav
      slot. Student: Daily Reports/Attendance/Reports → one "Fieldwork" tab
-     (`(student)/fieldwork.tsx`). Supervisor: Daily Reports/Attendance/
-     Evaluations review queues → "Review" (`(supervisor)/review.tsx`);
-     Students/Team Requests/Weekly Feedback → "Team"
+     (`(student)/fieldwork.tsx`). Supervisor: Daily Reports, Attendance, and
+     Consolidated Reports → "Review" (`(supervisor)/review.tsx`);
+     Students, Team Requests, and Formative Feedback → "Team"
      (`(supervisor)/team.tsx`). The actual screen content lives in
      `features/fieldwork/*-panel.tsx` / `features/team/*-panel.tsx` (plain
      components, not routes) — the tab screen just supplies one
      `ScreenContainer` + `PageHeader` + `SegmentedTabs` and switches which
-     panel renders. `review.tsx`/`team.tsx` read an optional `?tab=` param
-     (`useLocalSearchParams`) so dashboard stat cards can deep-link into a
-     specific segment.
+     panel renders. `fieldwork.tsx`, `review.tsx`, and `team.tsx` read and
+     update the optional `?tab=` param so dashboard shortcuts and page
+     reloads open the intended segment.
   2. **Move Notifications and Account off the tab bar entirely** — a bell
      icon with an unread-count badge and the user's avatar in the header
-     (`components/header-actions.tsx`, wired via every screen's
-     `headerRight` in `lib/use-tab-screen-options.tsx`) open `notifications`
+     (`components/header-actions.tsx`, rendered by the shared workspace
+     header) open `notifications`
      and `account` respectively. Both routes still exist as real files
      (`(student|supervisor)/notifications.tsx`, `.../account.tsx`) with
      `options={{ href: null }}` in the layout — navigable via
@@ -102,12 +99,10 @@ implementing real functionality is not exempt from this.
      and Resources (both roles) are hidden routes reached via a "More" tab
      that's just a menu list (`components/menu-row.tsx`), not their own tab
      buttons.
-  Net result: 8 nav items → 4 visible tabs (Home, Fieldwork/Review,
-  Team/Students, More) per role. `lib/use-tab-screen-options.tsx` is the
-  shared bottom-tab chrome (icons, header, colors) — both
-  `(student)/_layout.tsx` and `(supervisor)/_layout.tsx` use it. Don't
-  re-add a Drawer or push a 5th item onto the tab bar; consolidate into an
-  existing tab's segments or into More instead.
+  Home, Fieldwork/Review, Team, and More are always the four visible
+  destinations. Both role layouts use `components/workspace-tabs.tsx`,
+  which renders a bottom bar below 1024 logical pixels and a persistent
+  sidebar on wider layouts. Use segments or More for related destinations.
 - **Reuse the shared form/state components before writing new markup.**
   `components/ui/` has: `PageHeader` (icon + title + description — the
   in-body header every real screen uses), `SegmentedTabs` (view-switcher
@@ -116,7 +111,7 @@ implementing real functionality is not exempt from this.
   role/agency/supervisor/session/student pickers), `FormField`
   (label+error/hint wrapper for non-`TextInput` controls), `LoadingState`
   and `ErrorState` (every query on a real screen should render both, not
-  just the empty-data case), and `StatCard` (dashboard summary tiles).
+  just the empty-data case).
   `components/menu-row.tsx` is the shared list-item for "More" screens.
 
 ---
@@ -510,22 +505,114 @@ implementing real functionality is not exempt from this.
   Verified: `go build`/`go vet`/`go test ./...` and `npx tsc --noEmit`/
   `npm run lint` both clean.
 
-### In progress
-_(nothing currently)_
+- **Attendance correction and resubmission (2026-11-30)** — implements
+  business requirements §15.3. Either supervisor must provide a correction
+  when rejecting attendance. The student can correct the date, session, or
+  optional hours and resubmit from the Attendance segment. Migration
+  `0012` adds revision tracking and retains the rejected entry's original
+  values and correction when the entry moves back to pending for both
+  reviewers.
 
-### Not started
-- Phase 6 — Competency System (framework is an open product decision — do not
-  invent scoring rules, keep it configurable — see `docs/ARCHITECTURE.md` §8)
-- Evaluation marks (business requirements §14) — same blocking reason as
-  Phase 6: criteria/scale/weightage are explicitly TBD, "do not invent
-  these rules."
-- Phase 8 — Reporting & Monitoring (Basic Requirement Checking, §16, is
-  partially blocked too — the "required fieldwork hours" criterion needs
-  the hours-calculation formula, which is explicitly TBD per §15; the
-  attendance-percentage and required-reports criteria are independently
-  checkable since the university supplies its own threshold, not a fixed
-  invented value)
-- Phase 9 — Administrator web dashboard (Next.js, same Go API)
+- **Workspace redesign (2026-11-30)** — shared responsive navigation,
+  pine and warm-paper palette, and separate student and supervisor
+  dashboards. Student Home distinguishes agency and faculty supervision
+  by role. Supervisor queues display student names using the assigned
+  student list. The web PDF workflow uses the browser's selected file
+  for multipart upload and opens an authenticated preview.
+
+### In progress
+
+## Release TODO
+
+### 1. Requirements review and local verification
+
+- [x] Compare current routes, migrations, and screens with the stakeholder
+  requirements. Record implementation gaps below.
+- [x] Verify current workflows with real student, agency supervisor, faculty
+  supervisor, and administrator sign-ins. Use separate test data, confirm
+  database state and stored files, and record results in [TESTING.md](./TESTING.md).
+- [x] Run the initial failure-case matrix and full test suite against PostgreSQL.
+  Cover permissions, duplicate submissions, review order, stale revisions,
+  file limits, and the observed team and storage defects.
+- [x] Verify concurrent initial team decisions, competing requests, manual
+  replacements, and competing assignment-change approvals using live PostgreSQL.
+- [x] Verify interrupted upload cleanup, concurrent token rotation, and
+  session recovery after a refresh request loses its connection.
+- [ ] Test a lost refresh response after the server has committed rotation,
+  and sudden process termination during an upload.
+- [ ] Run the native app on physical iOS and Android devices. Verify
+  sign-in, native dates, PDFs, navigation, session restarts, and accessibility.
+
+### 2. Close the requirements gaps and define the stakeholder pilot
+
+- [x] Fix validation and storage defects found during the first local QA pass.
+  Attendance rejects hours below its 0.01-hour storage precision. PDF uploads
+  check the file signature. A rejected daily-report insert cleans up its new file.
+- [x] **Team consistency.** Block initial requests after formation. Team
+  formation commits with the final acceptance, and PostgreSQL enforces one
+  active practicum per student. Existing duplicate active records require
+  reconciliation before migration.
+- [x] **Manual file lifecycle.** Queue superseded or deleted PDF paths
+  transactionally and remove them from storage. Pending cleanup is retried
+  on subsequent writes for the institution.
+- [x] **Reports (§10, §13).** Both report types require correction comments
+  on rejection and retain prior submissions when a student resubmits.
+  University administrators can set an initial consolidated report deadline.
+- [x] **Administrator-reviewed assignment changes (§8.1).** Students can
+  request a change. Administrator approval applies the new assignment and
+  preserves earlier placements and supervisors.
+- [ ] Confirm which faculty members may review assignment changes and add
+  faculty review permissions once the university approves the policy.
+- [x] **Competency tracking (§11).** University-scoped catalog management,
+  repeated demonstrations, sequential review, corrections, and rejection history.
+- [x] **Interim and final evaluations (§14).** University policy sets interim
+  timing, marking scale, evidence options, and weights. Both supervisors
+  assess independently. Students can see separate scores, contributions,
+  and the combined score for each competency in More → Evaluations.
+- [ ] Obtain each pilot university’s scoring policy and competency catalog.
+- [x] **Attendance and readiness (§15–16).** Capture sign-in and sign-out
+  timestamps, archive the prior times on revision, and support university
+  schedule setup and minimums for approved attendance, daily reports,
+  and completed competencies. Students can see progress in More → Readiness.
+- [ ] Calculate official daily, weekly, and total fieldwork hours once the
+  university confirms the outstanding calculation rules. Complete overall
+  readiness and custom requirements once the applicable checklist and
+  aggregation rules are confirmed.
+- [ ] **University setup (§4–7, §17).** Existing administrator APIs cover
+  agencies, fieldwork components, and manuals. Plan faculty directory
+  management, university configuration, and the administrator web UI.
+- [ ] **Feedback and notifications (§12, §14.1).** Daily feedback and in-app
+  notifications work. Verify how mandatory feedback is tracked and test
+  device delivery after linking an EAS project.
+- [ ] Agree on which gaps must close for stakeholder v1 and record any
+  explicit pilot exclusions. Re-run the acceptance checks after fixes.
+
+### 3. Host a restricted stakeholder pilot
+
+- [x] Prepare a non-root backend image, operator account provisioning, and
+  hosted iOS and Android build profiles. Production disables public
+  self-registration. See [pilot release runbook](./docs/PILOT_RELEASE.md).
+- [ ] Confirm the FieldSync-owned cloud account, API hostname, deployment
+  role, App Store Connect team, and Play Console app access.
+
+- [ ] Provision a separate pilot environment with TLS, controlled access,
+  verified role provisioning, a secrets store, and a restricted CORS policy.
+- [x] Add a version-tracked migration command and verify clean initialization,
+  concurrent invocation, and rollback of a failed migration in local QA.
+- [ ] Verify the migration command, durable PDF storage, monitored service
+  health, backup and restore, and rollback in the hosted environment. Keep
+  local demo data and accounts out of the pilot database.
+- [ ] Validate the hosted build across all roles with synthetic records. Prepare
+  a walkthrough, known limitations, and a feedback channel for stakeholder testing.
+
+### 4. Stakeholder acceptance and production
+
+- [ ] Run stakeholder acceptance with the agreed scope. Triage each finding,
+  fix release blockers, and re-run the affected workflows before sign-off.
+- [ ] Complete the production-readiness items below before handling real practicum
+  records. Confirm operational ownership, deployment, and incident response.
+- [ ] Measure latency, uploads, and database load under representative traffic.
+  Prioritize optimization using measurements and verify results before rollout.
 
 ---
 
@@ -542,10 +629,9 @@ environment" means "safe to expose to real users."
   (`dev-only-insecure-secret-change-me`). Every real environment needs its
   own strong random secret from a real secret manager (AWS Secrets Manager,
   etc.) — never a checked-in file, never reused across environments.
-- **CORS**: currently `AllowAllOrigins: true` (see
-  `internal/httpserver/router.go`) so the Expo web dev target can call the
-  API from any port. Must become an explicit origin allowlist before any
-  public deployment.
+- **CORS**: production requires an explicit HTTPS origin allowlist in
+  `CORS_ALLOWED_ORIGINS`. Set it to the pilot web origin and verify it in the
+  deployed environment.
 - **Rate limiting**: `/auth/login`, `/auth/register`, `/auth/refresh` have no
   rate limiting — currently open to brute-force/credential-stuffing and
   registration spam. Needs per-IP and/or per-account limiting.
@@ -557,19 +643,19 @@ environment" means "safe to expose to real users."
   forget their password have no recovery path.
 - ~~**`GIN_MODE`**~~ — **done**: `httpserver.NewRouter` calls
   `gin.SetMode(gin.ReleaseMode)` automatically when `APP_ENV=production`.
-- **Trusted proxies**: Gin logs a warning about trusting all proxies by
-  default — must configure the real proxy chain (or disable) once deployed
-  behind a load balancer/reverse proxy.
+- **Trusted proxies**: forwarding headers are ignored by default. Verify
+  the proxy topology and client identity handling when adding gateway rate
+  limits or audit logging.
 - **TLS**: the Go process itself speaks plain HTTP. Needs a TLS-terminating
   proxy/load balancer in front, and all mobile traffic must go over HTTPS in
   production (`EXPO_PUBLIC_API_URL` currently points at plain `http://` for
   local dev).
 
 ### Backend operations
-- **Migrations**: currently applied by hand via `psql`/`docker exec`. Before
-  production, adopt a versioned migration runner (e.g. `golang-migrate`)
-  with a tracked schema-version table so deploys are repeatable and
-  reversible, and multiple environments can't drift out of sync.
+- **Migrations**: `go run ./cmd/migrate` records ordered checksums and
+  applies pending revisions transactionally. Wire the command into pilot
+  deployment. Reconcile any manually migrated environment before adopting
+  the ledger and test the hosted backup and rollback procedure.
 - **Logging/monitoring**: only Gin's default stdout logger exists. Needs
   structured logging and an error-monitoring service (e.g. Sentry) before
   real incidents need debugging.

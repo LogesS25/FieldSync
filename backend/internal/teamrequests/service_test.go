@@ -13,7 +13,6 @@ import (
 	"github.com/fieldsync/backend/internal/db"
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
 	"github.com/fieldsync/backend/internal/notifications"
-	"github.com/fieldsync/backend/internal/practicums"
 	"github.com/fieldsync/backend/internal/teamrequests"
 	"github.com/fieldsync/backend/internal/testutil"
 )
@@ -77,7 +76,6 @@ type testFixture struct {
 func newFixture(t *testing.T) testFixture {
 	t.Helper()
 	queries := testutil.NewTestQueries(t)
-	practicumsSvc := practicums.NewService(queries)
 
 	institution := testutil.CreateTestInstitution(t, queries)
 	agency := testutil.CreateTestAgency(t, queries, institution.ID)
@@ -88,7 +86,7 @@ func newFixture(t *testing.T) testFixture {
 	agencySup := createScopedUser(t, queries, sqlcgen.UserRoleAgencySupervisor, pgtype.UUID{}, agency.ID)
 
 	return testFixture{
-		svc:         teamrequests.NewService(queries, practicumsSvc, notifications.NewService(queries)),
+		svc:         teamrequests.NewService(queries, notifications.NewService(queries)),
 		queries:     queries,
 		institution: institution,
 		agency:      agency,
@@ -293,5 +291,86 @@ func TestRespond_CannotDecideTwice(t *testing.T) {
 	_, err = f.svc.RespondAsFaculty(ctx, request.ID, f.faculty.ID, false)
 	if !errors.Is(err, teamrequests.ErrAlreadyDecided) {
 		t.Fatalf("error = %v, want ErrAlreadyDecided", err)
+	}
+}
+
+func TestFormedPracticumBlocksNewAndEarlierRequests(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	in := f.baseInput()
+	in.StartDate = parseDate(t, "2026-01-01")
+	first, err := f.svc.CreateRequest(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := f.svc.CreateRequest(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RespondAsAgency(ctx, first.ID, f.agencySup.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RespondAsFaculty(ctx, first.ID, f.faculty.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateRequest(ctx, in); !errors.Is(err, teamrequests.ErrActivePracticum) {
+		t.Fatalf("new request: got %v, want conflict", err)
+	}
+	if _, err := f.svc.RespondAsAgency(ctx, stale.ID, f.agencySup.ID, true); !errors.Is(err, teamrequests.ErrActivePracticum) {
+		t.Fatalf("earlier request: got %v, want conflict", err)
+	}
+}
+
+func TestAssignmentChangeKeepsHistoryAndReplacesAccess(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.baseInput()
+	input.StartDate = parseDate(t, "2026-01-01")
+	first, err := f.svc.CreateRequest(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RespondAsAgency(ctx, first.ID, f.agencySup.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	formed, err := f.svc.RespondAsFaculty(ctx, first.ID, f.faculty.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherAgency := testutil.CreateTestAgency(t, f.queries, f.institution.ID)
+	otherSupervisor := createScopedUser(t, f.queries, sqlcgen.UserRoleAgencySupervisor, pgtype.UUID{}, otherAgency.ID)
+	admin := testutil.CreateTestUser(t, f.queries, sqlcgen.UserRoleAdministrator)
+	input.AgencyID = otherAgency.ID
+	input.AgencySupervisorID = otherSupervisor.ID
+
+	request, err := f.svc.RequestAssignmentChange(ctx, input, "New agency placement")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ReviewAssignmentChange(ctx, request.ID, f.faculty.ID, sqlcgen.ReviewDecisionApproved); !errors.Is(err, teamrequests.ErrChangeNotFound) {
+		t.Fatalf("unconfigured faculty approved a change: %v", err)
+	}
+	applied, err := f.svc.ReviewAssignmentChange(ctx, request.ID, admin.ID, sqlcgen.ReviewDecisionApproved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied.PreviousAgencyID != f.agency.ID || applied.PreviousAgencySupervisorID != f.agencySup.ID ||
+		applied.PreviousFacultySupervisorID != f.faculty.ID || applied.ReviewedBy != admin.ID {
+		t.Fatalf("invalid assignment history: %+v", applied)
+	}
+	for supervisor, want := range map[pgtype.UUID]bool{f.agencySup.ID: false, f.faculty.ID: true, otherSupervisor.ID: true} {
+		got, err := f.queries.SupervisorAssignmentExists(ctx, sqlcgen.SupervisorAssignmentExistsParams{
+			PracticumID: formed.FormedPracticumID, SupervisorID: supervisor,
+		})
+		if err != nil || got != want {
+			t.Fatalf("supervisor %v membership: got %v, err = %v, want %v", supervisor, got, err, want)
+		}
+	}
+	summary, err := f.queries.GetPracticumSummaryForStudent(ctx, f.student.ID)
+	if err != nil || summary.AgencyID != otherAgency.ID {
+		t.Fatalf("current agency = %v, err = %v, want %v", summary.AgencyID, err, otherAgency.ID)
+	}
+	if _, err := f.svc.ReviewAssignmentChange(ctx, request.ID, admin.ID, sqlcgen.ReviewDecisionRejected); !errors.Is(err, teamrequests.ErrChangeClosed) {
+		t.Fatalf("reviewed again: got %v, want conflict", err)
 	}
 }

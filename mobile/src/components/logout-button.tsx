@@ -30,6 +30,8 @@ export function LogoutButton({ fullWidth }: LogoutButtonProps = {}) {
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Sign out"
       className={`flex-row items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 active:opacity-70 ${fullWidth ? 'w-full' : 'self-start'}`}
       onPress={handleLogout}
     >

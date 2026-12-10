@@ -14,6 +14,7 @@ import (
 	"github.com/fieldsync/backend/internal/auth"
 	"github.com/fieldsync/backend/internal/db"
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
+	"github.com/fieldsync/backend/internal/testutil"
 )
 
 const testSecret = "test-secret-do-not-use-in-prod"
@@ -64,6 +65,18 @@ func TestCreateHandler_RejectsInvalidSession(t *testing.T) {
 	})
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
+func TestCreateHandler_RejectsHoursBelowStoredPrecision(t *testing.T) {
+	r, f := newTestRouter(t)
+	rec := doJSON(t, r, http.MethodPost, "/attendance", tokenFor(t, f.student), map[string]any{
+		"attendanceDate": "2026-01-05",
+		"session":        "morning",
+		"hours":          0.001,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -131,4 +144,70 @@ func TestFullApprovalFlow_AgencyThenFaculty(t *testing.T) {
 	if records[0]["agencyStatus"] != "approved" || records[0]["facultyStatus"] != "approved" {
 		t.Errorf("record = %+v, want both statuses approved", records[0])
 	}
+}
+
+func TestFacultyRejectionAndAttendanceResubmission(t *testing.T) {
+	r, f := newTestRouter(t)
+	student := tokenFor(t, f.student)
+	agency := tokenFor(t, f.agencySup)
+	faculty := tokenFor(t, f.faculty)
+	otherStudent := tokenFor(t, testutil.CreateTestUser(t, f.queries, sqlcgen.UserRoleStudent))
+
+	post := func(path, token string, body map[string]any, status int) map[string]any {
+		t.Helper()
+		rec := doJSON(t, r, http.MethodPost, path, token, body)
+		if rec.Code != status {
+			t.Fatalf("POST %s = %d, want %d: %s", path, rec.Code, status, rec.Body.String())
+		}
+		var result map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	attendance := map[string]any{
+		"attendanceDate": "2026-01-05", "session": "morning", "hours": 3,
+		"signedInAt": "2026-01-05T09:00:00Z",
+	}
+	post("/attendance", student, attendance, http.StatusBadRequest)
+	attendance["signedOutAt"] = "2026-01-05T08:59:00Z"
+	post("/attendance", student, attendance, http.StatusBadRequest)
+	attendance["signedOutAt"] = "2026-01-05T12:00:00Z"
+	original := post("/attendance", student, attendance, http.StatusCreated)
+	if original["signedInAt"] != "2026-01-05T09:00:00Z" || original["signedOutAt"] != "2026-01-05T12:00:00Z" {
+		t.Fatalf("wrong original times: %v", original)
+	}
+	path := "/attendance/" + original["id"].(string)
+	approve := map[string]any{"decision": "approved", "revision": 1}
+	correction := map[string]any{"attendanceDate": "2026-01-06", "session": "evening", "hours": 4, "revision": 1,
+		"signedInAt": "2026-01-06T13:00:00Z", "signedOutAt": "2026-01-06T17:00:00Z"}
+	post(path+"/resubmit", student, correction, http.StatusConflict)
+	post(path+"/agency-review", agency, approve, http.StatusOK)
+	post(path+"/faculty-review", faculty, map[string]any{
+		"decision": "rejected", "revision": 1, "comment": "  ",
+	}, http.StatusBadRequest)
+	rejected := post(path+"/faculty-review", faculty, map[string]any{
+		"decision": "rejected", "revision": 1, "comment": "  Correct the date, session and hours. ",
+	}, http.StatusOK)
+	if rejected["rejectionComment"] != "Correct the date, session and hours." || rejected["facultyStatus"] != "rejected" {
+		t.Fatalf("unexpected rejection: %v", rejected)
+	}
+
+	post(path+"/resubmit", faculty, correction, http.StatusForbidden)
+	post(path+"/resubmit", otherStudent, correction, http.StatusForbidden)
+	updated := post(path+"/resubmit", student, correction, http.StatusOK)
+	if updated["id"] != original["id"] || updated["attendanceDate"] != "2026-01-06" ||
+		updated["session"] != "evening" || updated["hours"] != float64(4) || updated["revision"] != float64(2) ||
+		updated["agencyStatus"] != "pending" || updated["facultyStatus"] != "pending" ||
+		updated["rejectionComment"] != nil || updated["signedInAt"] != "2026-01-06T13:00:00Z" || updated["signedOutAt"] != "2026-01-06T17:00:00Z" {
+		t.Fatalf("unexpected resubmission: %v", updated)
+	}
+	post(path+"/resubmit", student, correction, http.StatusConflict)
+	post(path+"/agency-review", agency, approve, http.StatusConflict)
+	post(path+"/agency-review", agency, map[string]any{"decision": "approved"}, http.StatusConflict)
+	approve["revision"] = 2
+	post(path+"/faculty-review", faculty, approve, http.StatusConflict)
+	post(path+"/agency-review", agency, approve, http.StatusOK)
+	post(path+"/faculty-review", faculty, approve, http.StatusOK)
 }

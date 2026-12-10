@@ -1,5 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 
 import { PageHeader } from '@/components/ui/page-header';
 import { ScreenContainer } from '@/components/ui/screen-container';
@@ -16,17 +15,14 @@ const SEGMENTS: { value: Segment; label: string }[] = [
   { value: 'feedback', label: 'Feedback' },
 ];
 
-const VALID_SEGMENTS: Segment[] = ['students', 'requests', 'feedback'];
-
 export default function SupervisorTeam() {
   const { tab } = useLocalSearchParams<{ tab?: string }>();
-  const initialSegment = VALID_SEGMENTS.includes(tab as Segment) ? (tab as Segment) : 'students';
-  const [segment, setSegment] = useState<Segment>(initialSegment);
+  const segment = SEGMENTS.find(({ value }) => value === tab)?.value ?? 'students';
 
   return (
     <ScreenContainer scroll>
-      <PageHeader icon="people-circle-outline" title="Team" />
-      <SegmentedTabs options={SEGMENTS} value={segment} onChange={setSegment} />
+      <PageHeader icon="people-circle-outline" title="Team" description="Manage team requests and support your assigned students." />
+      <SegmentedTabs options={SEGMENTS} value={segment} label="Team views" onChange={(next) => router.setParams({ tab: next })} />
 
       {segment === 'students' ? <StudentsPanel /> : null}
       {segment === 'requests' ? <RequestsPanel /> : null}

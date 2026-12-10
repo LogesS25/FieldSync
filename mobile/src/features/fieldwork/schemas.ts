@@ -10,14 +10,21 @@ export const dailyReportSchema = z.object({
 });
 export type DailyReportFormValues = z.infer<typeof dailyReportSchema>;
 
+const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Select a valid time').or(z.literal(''));
+
 export const attendanceSchema = z.object({
   attendanceDate: isoDate,
   session: z.enum(['morning', 'evening']),
+  signIn: clockTime,
+  signOut: clockTime,
   hours: z
     .string()
     .optional()
     .refine((v) => !v || !Number.isNaN(Number(v)), 'Must be a number')
-    .refine((v) => !v || (Number(v) > 0 && Number(v) <= 24), 'Must be between 0 and 24'),
+    .refine((v) => !v || (Number(v) >= 0.01 && Number(v) <= 24), 'Enter 0.01 to 24 hours'),
+}).refine(({ signIn, signOut }) => (!signIn && !signOut) || Boolean(signIn && signOut && signOut > signIn), {
+  path: ['signOut'],
+  message: 'Enter both times, with sign-out after sign-in.',
 });
 export type AttendanceFormValues = z.infer<typeof attendanceSchema>;
 

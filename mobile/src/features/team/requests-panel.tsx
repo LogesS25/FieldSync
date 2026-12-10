@@ -6,12 +6,11 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
 import { PrimaryButton } from '@/components/ui/primary-button';
+import { ApiError } from '@/lib/api-client';
 import * as teamRequestsService from '@/services/teamrequests';
-import { useAuthStore } from '@/stores/auth-store';
 
 export function RequestsPanel() {
   const queryClient = useQueryClient();
-  const user = useAuthStore((state) => state.user);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['team-requests', 'pending'],
@@ -24,12 +23,7 @@ export function RequestsPanel() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team-requests', 'pending'] }),
   });
 
-  // A request is "yours to decide" if your side of it is still pending —
-  // once you've responded it drops off this screen even if the other
-  // supervisor hasn't decided yet.
-  const pending = (data ?? []).filter((r) =>
-    user?.role === 'faculty_supervisor' ? r.facultyDecision === 'pending' : r.agencyDecision === 'pending',
-  );
+  const pending = data ?? [];
 
   return (
     <View>
@@ -51,6 +45,11 @@ export function RequestsPanel() {
             <Card key={request.id}>
               <Text className="mb-3 text-sm text-slate-700">{request.fieldworkDescription}</Text>
               <Text className="mb-3 text-xs text-slate-500">Start date: {request.startDate}</Text>
+              {mutation.isError && mutation.variables?.id === request.id ? (
+                <Text accessibilityRole="alert" className="mb-3 text-sm text-rose-700">
+                  {mutation.error instanceof ApiError ? mutation.error.message : 'Could not save your decision.'}
+                </Text>
+              ) : null}
               <View className="flex-row gap-3">
                 <View className="flex-1">
                   <PrimaryButton

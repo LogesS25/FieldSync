@@ -1,5 +1,5 @@
 import { ApiError, apiRequest } from '@/lib/api-client';
-import type { ConsolidatedReport } from '@/types/fieldwork';
+import type { ConsolidatedReport, ReportReview } from '@/types/fieldwork';
 
 export function submitConsolidatedReport(summary: string): Promise<ConsolidatedReport> {
   return apiRequest<ConsolidatedReport>('/consolidated-reports', { method: 'POST', body: { summary } });
@@ -14,18 +14,22 @@ export async function getMyConsolidatedReport(): Promise<ConsolidatedReport | nu
   }
 }
 
-export function resubmitConsolidatedReport(id: string, summary: string): Promise<ConsolidatedReport> {
-  return apiRequest<ConsolidatedReport>(`/consolidated-reports/${id}/resubmit`, { method: 'POST', body: { summary } });
+export function resubmitConsolidatedReport(id: string, summary: string, revision: number): Promise<ConsolidatedReport> {
+  return apiRequest<ConsolidatedReport>(`/consolidated-reports/${id}/resubmit`, { method: 'POST', body: { summary, revision } });
 }
 
 export function listPendingConsolidatedReports(): Promise<ConsolidatedReport[]> {
   return apiRequest<ConsolidatedReport[]>('/consolidated-reports/pending');
 }
 
-export function agencyReviewReport(id: string, decision: 'approved' | 'rejected'): Promise<ConsolidatedReport> {
-  return apiRequest<ConsolidatedReport>(`/consolidated-reports/${id}/agency-review`, { method: 'POST', body: { decision } });
+export function getConsolidatedReportDeadline(): Promise<{ deadline: string | null }> {
+  return apiRequest('/consolidated-reports/deadline');
 }
 
-export function facultyReviewReport(id: string, decision: 'approved' | 'rejected'): Promise<ConsolidatedReport> {
-  return apiRequest<ConsolidatedReport>(`/consolidated-reports/${id}/faculty-review`, { method: 'POST', body: { decision } });
+export function agencyReviewReport(id: string, review: ReportReview): Promise<ConsolidatedReport> {
+  return apiRequest<ConsolidatedReport>(`/consolidated-reports/${id}/agency-review`, { method: 'POST', body: review });
+}
+
+export function facultyReviewReport(id: string, review: ReportReview): Promise<ConsolidatedReport> {
+  return apiRequest<ConsolidatedReport>(`/consolidated-reports/${id}/faculty-review`, { method: 'POST', body: review });
 }

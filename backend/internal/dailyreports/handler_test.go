@@ -100,6 +100,14 @@ func TestCreateHandler_RejectsNonPDF(t *testing.T) {
 	}
 }
 
+func TestCreateHandler_RejectsNonPDFWithPDFMediaType(t *testing.T) {
+	r, f := newTestRouter(t)
+	rec := doUpload(t, r, tokenFor(t, f.student), "2026-01-05", "report.pdf", "application/pdf", []byte("not a pdf"))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCreateHandler_RequiresStudentRole(t *testing.T) {
 	r, f := newTestRouter(t)
 

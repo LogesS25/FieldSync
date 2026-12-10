@@ -1,11 +1,12 @@
-import { ScreenPlaceholder } from '@/components/screen-placeholder';
+import { PageHeader } from '@/components/ui/page-header';
+import { ScreenContainer } from '@/components/ui/screen-container';
+import { StudentCompetenciesPanel } from '@/features/competencies/student-panel';
 
 export default function StudentCompetencies() {
   return (
-    <ScreenPlaceholder
-      icon="ribbon-outline"
-      title="Competency Progress"
-      note="Built in Phase 6 (Competency System)."
-    />
+    <ScreenContainer scroll>
+      <PageHeader icon="ribbon-outline" title="Competencies" description="Record how you apply your skills in the field and track supervisor review." />
+      <StudentCompetenciesPanel />
+    </ScreenContainer>
   );
 }

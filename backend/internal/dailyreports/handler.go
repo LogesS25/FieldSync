@@ -2,7 +2,9 @@ package dailyreports
 
 import (
 	"errors"
+	"mime/multipart"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -11,6 +13,8 @@ import (
 	"github.com/fieldsync/backend/internal/db"
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
 	"github.com/fieldsync/backend/internal/practicums"
+	"github.com/fieldsync/backend/internal/reportreview"
+	"github.com/fieldsync/backend/internal/storage"
 )
 
 // maxUploadBytes caps the multipart body size Gin will parse — well above
@@ -27,6 +31,7 @@ func NewHandler(service *Service) *Handler {
 
 func (h *Handler) RegisterRoutes(r gin.IRouter, jwtSecret string) {
 	r.POST("/daily-reports", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.create)
+	r.POST("/daily-reports/:id/resubmit", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.resubmit)
 	r.GET("/daily-reports", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.list)
 	r.GET("/daily-reports/pending", auth.RequireAuth(jwtSecret), auth.RequireRole("faculty_supervisor", "agency_supervisor"), h.listPending)
 	r.GET("/daily-reports/:id/file", auth.RequireAuth(jwtSecret), auth.RequireRole("student", "faculty_supervisor", "agency_supervisor"), h.downloadFile)
@@ -43,19 +48,8 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 
-	fileHeader, err := c.FormFile("file")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file is required"})
-		return
-	}
-	if fileHeader.Header.Get("Content-Type") != "application/pdf" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file must be a PDF"})
-		return
-	}
-
-	file, err := fileHeader.Open()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "could not read uploaded file"})
+	file, filename := openReportFile(c)
+	if file == nil {
 		return
 	}
 	defer file.Close()
@@ -66,7 +60,7 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 
-	report, err := h.service.Create(c.Request.Context(), studentID, reportDate, fileHeader.Filename, file)
+	report, err := h.service.Create(c.Request.Context(), studentID, reportDate, filename, file)
 	if err != nil {
 		if errors.Is(err, practicums.ErrNoActivePracticum) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
@@ -82,6 +76,55 @@ func (h *Handler) create(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, toResponse(report))
+}
+
+func (h *Handler) resubmit(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadBytes)
+	reportID, err := db.ParseUUID(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid report id"})
+		return
+	}
+	revision, err := strconv.ParseInt(c.PostForm("revision"), 10, 32)
+	if err != nil || revision < 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "a positive revision is required"})
+		return
+	}
+	studentID, err := auth.CurrentUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		return
+	}
+	file, filename := openReportFile(c)
+	if file == nil {
+		return
+	}
+	defer file.Close()
+
+	report, err := h.service.Resubmit(c.Request.Context(), reportID, studentID, int32(revision), filename, file)
+	if err != nil {
+		respondServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toResponse(report))
+}
+
+func openReportFile(c *gin.Context) (multipart.File, string) {
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "file is required"})
+		return nil, ""
+	}
+	file, err := storage.OpenPDF(fileHeader)
+	if err != nil {
+		if errors.Is(err, storage.ErrInvalidPDF) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return nil, ""
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": "could not read uploaded file"})
+		return nil, ""
+	}
+	return file, fileHeader.Filename
 }
 
 func (h *Handler) list(c *gin.Context) {
@@ -146,12 +189,8 @@ func (h *Handler) downloadFile(c *gin.Context) {
 	c.FileAttachment(absPath, filename)
 }
 
-type reviewRequest struct {
-	Decision string `json:"decision" binding:"required,oneof=approved rejected"`
-}
-
 func (h *Handler) agencyReview(c *gin.Context) {
-	var req reviewRequest
+	var req reportreview.Input
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -167,7 +206,7 @@ func (h *Handler) agencyReview(c *gin.Context) {
 		return
 	}
 
-	report, err := h.service.AgencyReview(c.Request.Context(), reportID, supervisorID, req.Decision == "approved")
+	report, err := h.service.AgencyReview(c.Request.Context(), reportID, supervisorID, req)
 	if err != nil {
 		respondServiceError(c, err)
 		return
@@ -176,7 +215,7 @@ func (h *Handler) agencyReview(c *gin.Context) {
 }
 
 func (h *Handler) facultyReview(c *gin.Context) {
-	var req reviewRequest
+	var req reportreview.Input
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -192,7 +231,7 @@ func (h *Handler) facultyReview(c *gin.Context) {
 		return
 	}
 
-	report, err := h.service.FacultyReview(c.Request.Context(), reportID, supervisorID, req.Decision == "approved")
+	report, err := h.service.FacultyReview(c.Request.Context(), reportID, supervisorID, req)
 	if err != nil {
 		respondServiceError(c, err)
 		return
@@ -202,11 +241,13 @@ func (h *Handler) facultyReview(c *gin.Context) {
 
 func respondServiceError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, reportreview.ErrCorrectionRequired):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrReportNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrNotAssignedSupervisor), errors.Is(err, ErrNotYourReport):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrAgencyReviewFirst), errors.Is(err, ErrAlreadyReviewedByRole):
+	case errors.Is(err, ErrAgencyReviewFirst), errors.Is(err, ErrAlreadyReviewedByRole), errors.Is(err, ErrNotRejected), errors.Is(err, reportreview.ErrChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "an unexpected error occurred"})
@@ -215,11 +256,13 @@ func respondServiceError(c *gin.Context, err error) {
 
 func toResponse(report sqlcgen.DailyReport) gin.H {
 	return gin.H{
-		"id":            db.UUIDToString(report.ID),
-		"practicumId":   db.UUIDToString(report.PracticumID),
-		"reportDate":    db.DateToStringPtr(report.ReportDate),
-		"filename":      report.OriginalFilename,
-		"agencyStatus":  report.AgencyStatus,
-		"facultyStatus": report.FacultyStatus,
+		"id":               db.UUIDToString(report.ID),
+		"practicumId":      db.UUIDToString(report.PracticumID),
+		"reportDate":       db.DateToStringPtr(report.ReportDate),
+		"filename":         report.OriginalFilename,
+		"agencyStatus":     report.AgencyStatus,
+		"facultyStatus":    report.FacultyStatus,
+		"revision":         report.Revision,
+		"rejectionComment": db.TextToStringPtr(report.RejectionComment),
 	}
 }

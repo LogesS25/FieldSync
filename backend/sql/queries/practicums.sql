@@ -23,12 +23,12 @@ ORDER BY start_date DESC
 LIMIT 1;
 
 -- name: ListSupervisorIDsForPracticum :many
-SELECT supervisor_id FROM supervisor_assignments WHERE practicum_id = $1;
+SELECT supervisor_id FROM supervisor_assignments WHERE practicum_id = $1 AND ended_at IS NULL;
 
 -- name: SupervisorAssignmentExists :one
 SELECT EXISTS (
     SELECT 1 FROM supervisor_assignments
-    WHERE practicum_id = $1 AND supervisor_id = $2
+    WHERE practicum_id = $1 AND supervisor_id = $2 AND ended_at IS NULL
 );
 
 -- name: GetPracticumSummaryForStudent :one
@@ -52,8 +52,8 @@ JOIN institutions i ON i.id = p.institution_id
 LEFT JOIN LATERAL (
     SELECT agency_id, start_date, end_date
     FROM placements
-    WHERE practicum_id = p.id
-    ORDER BY start_date DESC
+    WHERE practicum_id = p.id AND ended_at IS NULL
+    ORDER BY start_date DESC, created_at DESC
     LIMIT 1
 ) cp ON true
 LEFT JOIN agencies ag ON ag.id = cp.agency_id
@@ -65,7 +65,7 @@ LEFT JOIN LATERAL (
     )) AS supervisors
     FROM supervisor_assignments sa
     JOIN users u ON u.id = sa.supervisor_id
-    WHERE sa.practicum_id = p.id
+    WHERE sa.practicum_id = p.id AND sa.ended_at IS NULL
 ) sup ON true
 WHERE p.student_id = $1 AND p.status = 'active'
 ORDER BY p.start_date DESC
@@ -92,10 +92,10 @@ JOIN institutions i ON i.id = p.institution_id
 LEFT JOIN LATERAL (
     SELECT agency_id
     FROM placements
-    WHERE practicum_id = p.id
-    ORDER BY start_date DESC
+    WHERE practicum_id = p.id AND ended_at IS NULL
+    ORDER BY start_date DESC, created_at DESC
     LIMIT 1
 ) cp ON true
 LEFT JOIN agencies ag ON ag.id = cp.agency_id
-WHERE sa.supervisor_id = $1
+WHERE sa.supervisor_id = $1 AND sa.ended_at IS NULL
 ORDER BY u.full_name;

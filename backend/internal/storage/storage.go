@@ -48,14 +48,19 @@ func (s *Storage) Save(subdir, ext string, r io.Reader) (relativePath string, er
 	}
 	relativePath = filepath.Join(subdir, name+ext)
 
-	f, err := os.Create(filepath.Join(s.baseDir, relativePath))
+	path := filepath.Join(s.baseDir, relativePath)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", fmt.Errorf("create file: %w", err)
 	}
-	defer f.Close()
-
 	if _, err := io.Copy(f, r); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
 		return "", fmt.Errorf("write file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("close file: %w", err)
 	}
 
 	return relativePath, nil
@@ -65,4 +70,9 @@ func (s *Storage) Save(subdir, ext string, r io.Reader) (relativePath string, er
 // disk for serving.
 func (s *Storage) AbsolutePath(relativePath string) string {
 	return filepath.Join(s.baseDir, relativePath)
+}
+
+// Remove deletes a file previously saved by Storage.
+func (s *Storage) Remove(relativePath string) error {
+	return os.Remove(s.AbsolutePath(relativePath))
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/fieldsync/backend/internal/auth"
 	"github.com/fieldsync/backend/internal/db"
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
+	"github.com/fieldsync/backend/internal/storage"
 )
 
 // maxUploadBytes caps the multipart body size Gin will parse — generous for
@@ -50,13 +51,12 @@ func (h *Handler) upload(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "file is required"})
 		return
 	}
-	if fileHeader.Header.Get("Content-Type") != "application/pdf" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file must be a PDF"})
-		return
-	}
-
-	file, err := fileHeader.Open()
+	file, err := storage.OpenPDF(fileHeader)
 	if err != nil {
+		if errors.Is(err, storage.ErrInvalidPDF) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": "could not read uploaded file"})
 		return
 	}

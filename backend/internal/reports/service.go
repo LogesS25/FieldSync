@@ -10,11 +10,13 @@ import (
 	"errors"
 	"log"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
 	"github.com/fieldsync/backend/internal/notifications"
 	"github.com/fieldsync/backend/internal/practicums"
+	"github.com/fieldsync/backend/internal/reportreview"
 )
 
 var (
@@ -24,6 +26,7 @@ var (
 	ErrAlreadyReviewedByRole = errors.New("you have already reviewed this report")
 	ErrNotYourReport         = errors.New("this is not your report")
 	ErrNotRejected           = errors.New("only a rejected report can be resubmitted")
+	ErrDeadlinePassed        = errors.New("your university's consolidated report deadline has passed")
 )
 
 type Service struct {
@@ -50,11 +53,23 @@ func (s *Service) Submit(ctx context.Context, studentID pgtype.UUID, summary str
 		return sqlcgen.ConsolidatedReport{}, err
 	}
 
-	return s.queries.CreateConsolidatedReport(ctx, sqlcgen.CreateConsolidatedReportParams{
+	report, err := s.queries.CreateConsolidatedReport(ctx, sqlcgen.CreateConsolidatedReportParams{
 		StudentID:   studentID,
 		PracticumID: practicumID,
 		Summary:     summary,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return report, ErrDeadlinePassed
+	}
+	return report, err
+}
+
+func (s *Service) DeadlineForStudent(ctx context.Context, studentID pgtype.UUID) (pgtype.Timestamptz, error) {
+	deadline, err := s.queries.GetConsolidatedReportDeadlineForStudent(ctx, studentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.Timestamptz{}, nil
+	}
+	return deadline, err
 }
 
 func (s *Service) GetForStudent(ctx context.Context, studentID pgtype.UUID) (sqlcgen.ConsolidatedReport, error) {
@@ -69,7 +84,7 @@ func (s *Service) GetForStudent(ctx context.Context, studentID pgtype.UUID) (sql
 // must resubmit; the resubmitted report goes through the approval process
 // again" (§13) — both review decisions reset to pending, not a fast-tracked
 // re-approval of the fixed content.
-func (s *Service) Resubmit(ctx context.Context, reportID, studentID pgtype.UUID, summary string) (sqlcgen.ConsolidatedReport, error) {
+func (s *Service) Resubmit(ctx context.Context, reportID, studentID pgtype.UUID, summary string, revision int32) (sqlcgen.ConsolidatedReport, error) {
 	report, err := s.queries.GetConsolidatedReportByID(ctx, reportID)
 	if err != nil {
 		return sqlcgen.ConsolidatedReport{}, ErrReportNotFound
@@ -77,14 +92,19 @@ func (s *Service) Resubmit(ctx context.Context, reportID, studentID pgtype.UUID,
 	if report.StudentID != studentID {
 		return sqlcgen.ConsolidatedReport{}, ErrNotYourReport
 	}
+	if report.Revision != reportreview.InitialIfOmitted(revision) {
+		return sqlcgen.ConsolidatedReport{}, reportreview.ErrChanged
+	}
 	if report.AgencyStatus != sqlcgen.ReviewDecisionRejected && report.FacultyStatus != sqlcgen.ReviewDecisionRejected {
 		return sqlcgen.ConsolidatedReport{}, ErrNotRejected
 	}
 
 	updated, err := s.queries.ResubmitConsolidatedReport(ctx, sqlcgen.ResubmitConsolidatedReportParams{
-		ID:      reportID,
-		Summary: summary,
+		ID: reportID, StudentID: studentID, Summary: summary, Revision: report.Revision,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlcgen.ConsolidatedReport{}, reportreview.ErrChanged
+	}
 	if err != nil {
 		return sqlcgen.ConsolidatedReport{}, err
 	}
@@ -104,7 +124,7 @@ func (s *Service) ListPendingForSupervisor(ctx context.Context, supervisorID pgt
 	return s.queries.ListPendingConsolidatedReportsForSupervisor(ctx, supervisorID)
 }
 
-func (s *Service) AgencyReview(ctx context.Context, reportID, supervisorID pgtype.UUID, approve bool) (sqlcgen.ConsolidatedReport, error) {
+func (s *Service) AgencyReview(ctx context.Context, reportID, supervisorID pgtype.UUID, review reportreview.Input) (sqlcgen.ConsolidatedReport, error) {
 	report, err := s.queries.GetConsolidatedReportByID(ctx, reportID)
 	if err != nil {
 		return sqlcgen.ConsolidatedReport{}, ErrReportNotFound
@@ -112,35 +132,46 @@ func (s *Service) AgencyReview(ctx context.Context, reportID, supervisorID pgtyp
 	if err := s.requireAssignedSupervisor(ctx, report.PracticumID, supervisorID); err != nil {
 		return sqlcgen.ConsolidatedReport{}, err
 	}
+	if report.Revision != reportreview.InitialIfOmitted(review.Revision) {
+		return sqlcgen.ConsolidatedReport{}, reportreview.ErrChanged
+	}
 	if report.AgencyStatus != sqlcgen.ReviewDecisionPending {
 		return sqlcgen.ConsolidatedReport{}, ErrAlreadyReviewedByRole
 	}
 
-	decision := sqlcgen.ReviewDecisionRejected
-	if approve {
-		decision = sqlcgen.ReviewDecisionApproved
+	decision, comment, err := review.Values()
+	if err != nil {
+		return sqlcgen.ConsolidatedReport{}, err
 	}
 
 	updated, err := s.queries.SetConsolidatedReportAgencyDecision(ctx, sqlcgen.SetConsolidatedReportAgencyDecisionParams{
 		ID:               reportID,
 		AgencyStatus:     decision,
 		AgencyReviewedBy: supervisorID,
+		Revision:         report.Revision,
+		RejectionComment: comment,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlcgen.ConsolidatedReport{}, reportreview.ErrChanged
+	}
 	if err != nil {
 		return sqlcgen.ConsolidatedReport{}, err
 	}
 
-	s.notify(ctx, updated.StudentID, "Your consolidated report was "+decisionVerb(approve)+" by your agency supervisor.")
+	s.notify(ctx, updated.StudentID, "Your consolidated report was "+string(decision)+" by your agency supervisor.")
 	return updated, nil
 }
 
-func (s *Service) FacultyReview(ctx context.Context, reportID, supervisorID pgtype.UUID, approve bool) (sqlcgen.ConsolidatedReport, error) {
+func (s *Service) FacultyReview(ctx context.Context, reportID, supervisorID pgtype.UUID, review reportreview.Input) (sqlcgen.ConsolidatedReport, error) {
 	report, err := s.queries.GetConsolidatedReportByID(ctx, reportID)
 	if err != nil {
 		return sqlcgen.ConsolidatedReport{}, ErrReportNotFound
 	}
 	if err := s.requireAssignedSupervisor(ctx, report.PracticumID, supervisorID); err != nil {
 		return sqlcgen.ConsolidatedReport{}, err
+	}
+	if report.Revision != reportreview.InitialIfOmitted(review.Revision) {
+		return sqlcgen.ConsolidatedReport{}, reportreview.ErrChanged
 	}
 	if report.AgencyStatus != sqlcgen.ReviewDecisionApproved {
 		return sqlcgen.ConsolidatedReport{}, ErrAgencyReviewFirst
@@ -149,29 +180,27 @@ func (s *Service) FacultyReview(ctx context.Context, reportID, supervisorID pgty
 		return sqlcgen.ConsolidatedReport{}, ErrAlreadyReviewedByRole
 	}
 
-	decision := sqlcgen.ReviewDecisionRejected
-	if approve {
-		decision = sqlcgen.ReviewDecisionApproved
+	decision, comment, err := review.Values()
+	if err != nil {
+		return sqlcgen.ConsolidatedReport{}, err
 	}
 
 	updated, err := s.queries.SetConsolidatedReportFacultyDecision(ctx, sqlcgen.SetConsolidatedReportFacultyDecisionParams{
 		ID:                reportID,
 		FacultyStatus:     decision,
 		FacultyReviewedBy: supervisorID,
+		Revision:          report.Revision,
+		RejectionComment:  comment,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlcgen.ConsolidatedReport{}, reportreview.ErrChanged
+	}
 	if err != nil {
 		return sqlcgen.ConsolidatedReport{}, err
 	}
 
-	s.notify(ctx, updated.StudentID, "Your consolidated report was "+decisionVerb(approve)+" by your faculty supervisor.")
+	s.notify(ctx, updated.StudentID, "Your consolidated report was "+string(decision)+" by your faculty supervisor.")
 	return updated, nil
-}
-
-func decisionVerb(approve bool) string {
-	if approve {
-		return "approved"
-	}
-	return "rejected"
 }
 
 func (s *Service) requireAssignedSupervisor(ctx context.Context, practicumID, supervisorID pgtype.UUID) error {

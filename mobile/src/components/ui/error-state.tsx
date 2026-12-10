@@ -25,8 +25,9 @@ export function ErrorState({
       <Text className="mt-1 text-center text-sm text-slate-500">{description}</Text>
       {onRetry ? (
         <Pressable
+          accessibilityRole="button"
           onPress={onRetry}
-          className="mt-4 flex-row items-center gap-1.5 rounded-full border border-rose-200 bg-white px-4 py-2 active:opacity-70"
+          className="mt-4 min-h-11 flex-row items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-4 py-2 active:opacity-70"
         >
           <Ionicons name="refresh-outline" size={15} color="#e11d48" />
           <Text className="text-sm font-semibold text-rose-600">Try again</Text>

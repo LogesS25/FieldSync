@@ -7,4 +7,6 @@ export interface DailyReport {
   filename: string;
   agencyStatus: ReviewDecision;
   facultyStatus: ReviewDecision;
+  revision: number;
+  rejectionComment: string | null;
 }

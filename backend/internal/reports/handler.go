@@ -11,6 +11,7 @@ import (
 	"github.com/fieldsync/backend/internal/db"
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
 	"github.com/fieldsync/backend/internal/practicums"
+	"github.com/fieldsync/backend/internal/reportreview"
 )
 
 type Handler struct {
@@ -24,6 +25,7 @@ func NewHandler(service *Service) *Handler {
 func (h *Handler) RegisterRoutes(r gin.IRouter, jwtSecret string) {
 	r.POST("/consolidated-reports", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.submit)
 	r.GET("/consolidated-reports/me", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.getMine)
+	r.GET("/consolidated-reports/deadline", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.deadline)
 	r.GET("/consolidated-reports/pending", auth.RequireAuth(jwtSecret), auth.RequireRole("faculty_supervisor", "agency_supervisor"), h.listPending)
 	r.POST("/consolidated-reports/:id/agency-review", auth.RequireAuth(jwtSecret), auth.RequireRole("agency_supervisor"), h.agencyReview)
 	r.POST("/consolidated-reports/:id/faculty-review", auth.RequireAuth(jwtSecret), auth.RequireRole("faculty_supervisor"), h.facultyReview)
@@ -49,7 +51,7 @@ func (h *Handler) submit(c *gin.Context) {
 
 	report, err := h.service.Submit(c.Request.Context(), studentID, req.Summary)
 	if err != nil {
-		if errors.Is(err, practicums.ErrNoActivePracticum) {
+		if errors.Is(err, practicums.ErrNoActivePracticum) || errors.Is(err, ErrDeadlinePassed) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
@@ -63,6 +65,20 @@ func (h *Handler) submit(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, toResponse(report))
+}
+
+func (h *Handler) deadline(c *gin.Context) {
+	studentID, err := auth.CurrentUserID(c)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		return
+	}
+	deadline, err := h.service.DeadlineForStudent(c.Request.Context(), studentID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load deadline"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"deadline": deadline})
 }
 
 func (h *Handler) getMine(c *gin.Context) {
@@ -86,7 +102,10 @@ func (h *Handler) getMine(c *gin.Context) {
 }
 
 func (h *Handler) resubmit(c *gin.Context) {
-	var req submitRequest
+	var req struct {
+		Summary  string `json:"summary" binding:"required"`
+		Revision int32  `json:"revision" binding:"omitempty,min=1"`
+	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -102,7 +121,7 @@ func (h *Handler) resubmit(c *gin.Context) {
 		return
 	}
 
-	report, err := h.service.Resubmit(c.Request.Context(), reportID, studentID, req.Summary)
+	report, err := h.service.Resubmit(c.Request.Context(), reportID, studentID, req.Summary, req.Revision)
 	if err != nil {
 		respondServiceError(c, err)
 		return
@@ -130,12 +149,8 @@ func (h *Handler) listPending(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-type reviewRequest struct {
-	Decision string `json:"decision" binding:"required,oneof=approved rejected"`
-}
-
 func (h *Handler) agencyReview(c *gin.Context) {
-	var req reviewRequest
+	var req reportreview.Input
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -151,7 +166,7 @@ func (h *Handler) agencyReview(c *gin.Context) {
 		return
 	}
 
-	report, err := h.service.AgencyReview(c.Request.Context(), reportID, supervisorID, req.Decision == "approved")
+	report, err := h.service.AgencyReview(c.Request.Context(), reportID, supervisorID, req)
 	if err != nil {
 		respondServiceError(c, err)
 		return
@@ -160,7 +175,7 @@ func (h *Handler) agencyReview(c *gin.Context) {
 }
 
 func (h *Handler) facultyReview(c *gin.Context) {
-	var req reviewRequest
+	var req reportreview.Input
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -176,7 +191,7 @@ func (h *Handler) facultyReview(c *gin.Context) {
 		return
 	}
 
-	report, err := h.service.FacultyReview(c.Request.Context(), reportID, supervisorID, req.Decision == "approved")
+	report, err := h.service.FacultyReview(c.Request.Context(), reportID, supervisorID, req)
 	if err != nil {
 		respondServiceError(c, err)
 		return
@@ -186,11 +201,13 @@ func (h *Handler) facultyReview(c *gin.Context) {
 
 func respondServiceError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, reportreview.ErrCorrectionRequired):
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrReportNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrNotAssignedSupervisor), errors.Is(err, ErrNotYourReport):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrAgencyReviewFirst), errors.Is(err, ErrAlreadyReviewedByRole), errors.Is(err, ErrNotRejected):
+	case errors.Is(err, ErrAgencyReviewFirst), errors.Is(err, ErrAlreadyReviewedByRole), errors.Is(err, ErrNotRejected), errors.Is(err, reportreview.ErrChanged):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "an unexpected error occurred"})
@@ -199,11 +216,13 @@ func respondServiceError(c *gin.Context, err error) {
 
 func toResponse(report sqlcgen.ConsolidatedReport) gin.H {
 	return gin.H{
-		"id":            db.UUIDToString(report.ID),
-		"practicumId":   db.UUIDToString(report.PracticumID),
-		"summary":       report.Summary,
-		"agencyStatus":  report.AgencyStatus,
-		"facultyStatus": report.FacultyStatus,
-		"submittedAt":   report.SubmittedAt.Time,
+		"id":               db.UUIDToString(report.ID),
+		"practicumId":      db.UUIDToString(report.PracticumID),
+		"summary":          report.Summary,
+		"agencyStatus":     report.AgencyStatus,
+		"facultyStatus":    report.FacultyStatus,
+		"revision":         report.Revision,
+		"rejectionComment": db.TextToStringPtr(report.RejectionComment),
+		"submittedAt":      report.SubmittedAt.Time,
 	}
 }

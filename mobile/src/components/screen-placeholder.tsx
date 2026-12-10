@@ -19,7 +19,7 @@ export function ScreenPlaceholder({ title, note, icon = 'construct-outline', chi
     <ScreenContainer>
       <View className="flex-1 items-center justify-center px-6">
         <View className="mb-4 h-16 w-16 items-center justify-center rounded-3xl bg-brand-50">
-          <Ionicons name={icon} size={28} color="#4f46e5" />
+          <Ionicons name={icon} size={28} color="#2d604a" />
         </View>
         <Text className="text-center text-xl font-bold text-slate-900">{title}</Text>
         {note ? <Text className="mt-2 text-center text-sm leading-5 text-slate-500">{note}</Text> : null}

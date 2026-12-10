@@ -6,17 +6,20 @@ interface ScreenContainerProps extends PropsWithChildren {
   scroll?: boolean;
 }
 
-// Shared page shell: safe-area aware, consistent horizontal rhythm, one
-// background color for the whole app. Every real screen should sit inside
-// this instead of reinventing padding/background per screen.
 export function ScreenContainer({ scroll = false, children }: ScreenContainerProps) {
-  const Wrapper = scroll ? ScrollView : View;
+  const content = (
+    <View className={`mx-auto w-full max-w-[1240px] px-4 pb-8 pt-6 sm:px-6 lg:px-9 lg:pt-8 ${scroll ? '' : 'flex-1'}`}>
+      {children}
+    </View>
+  );
 
   return (
-    <SafeAreaView className="flex-1 bg-slate-50" edges={['top', 'left', 'right']}>
-      <Wrapper className={scroll ? undefined : 'flex-1'} contentContainerClassName={scroll ? 'px-5 py-6' : undefined}>
-        {scroll ? children : <View className="flex-1 px-5 py-6">{children}</View>}
-      </Wrapper>
+    <SafeAreaView className="flex-1 bg-canvas" edges={['left', 'right']}>
+      {scroll ? (
+        <ScrollView className="flex-1" keyboardShouldPersistTaps="handled">
+          {content}
+        </ScrollView>
+      ) : content}
     </SafeAreaView>
   );
 }

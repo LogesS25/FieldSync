@@ -1,6 +1,8 @@
 import { Redirect } from 'expo-router';
 import type { PropsWithChildren } from 'react';
+import { View } from 'react-native';
 
+import { LoadingState } from '@/components/ui/loading-state';
 import { useAuthStore } from '@/stores/auth-store';
 import type { UserRole } from '@/types/auth';
 
@@ -14,6 +16,11 @@ interface RequireRoleProps extends PropsWithChildren {
 // guard, not the security boundary.
 export function RequireRole({ allowedRoles, children }: RequireRoleProps) {
   const user = useAuthStore((state) => state.user);
+  const hasHydrated = useAuthStore((state) => state.hasHydrated);
+
+  if (!hasHydrated) {
+    return <View className="flex-1 justify-center bg-canvas"><LoadingState /></View>;
+  }
 
   if (!user) {
     return <Redirect href="/(auth)/login" />;

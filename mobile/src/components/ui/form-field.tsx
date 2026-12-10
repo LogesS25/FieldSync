@@ -14,12 +14,12 @@ interface FormFieldProps extends PropsWithChildren {
 export function FormField({ label, error, hint, children }: FormFieldProps) {
   return (
     <View className="mb-4">
-      <Text className="mb-2 text-sm font-medium text-slate-700">{label}</Text>
+      <Text className="mb-2 text-sm font-semibold text-slate-700">{label}</Text>
       {children}
       {error ? (
-        <Text className="mt-1.5 text-sm text-red-600">{error}</Text>
+        <Text accessibilityRole="alert" className="mt-1.5 text-sm text-red-700">{error}</Text>
       ) : hint ? (
-        <Text className="mt-1.5 text-sm text-slate-400">{hint}</Text>
+        <Text className="mt-1.5 text-sm text-slate-600">{hint}</Text>
       ) : null}
     </View>
   );

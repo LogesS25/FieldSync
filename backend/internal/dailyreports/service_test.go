@@ -3,6 +3,8 @@ package dailyreports_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
 	"github.com/fieldsync/backend/internal/notifications"
 	"github.com/fieldsync/backend/internal/practicums"
+	"github.com/fieldsync/backend/internal/reportreview"
 	"github.com/fieldsync/backend/internal/storage"
 	"github.com/fieldsync/backend/internal/testutil"
 )
@@ -33,6 +36,7 @@ type testFixture struct {
 	faculty      sqlcgen.User
 	agencySup    sqlcgen.User
 	otherFaculty sqlcgen.User
+	uploadsDir   string
 }
 
 func newFixture(t *testing.T) testFixture {
@@ -59,7 +63,8 @@ func newFixture(t *testing.T) testFixture {
 		t.Fatalf("assign agency supervisor: %v", err)
 	}
 
-	store, err := storage.New(t.TempDir())
+	uploadsDir := t.TempDir()
+	store, err := storage.New(uploadsDir)
 	if err != nil {
 		t.Fatalf("storage.New: %v", err)
 	}
@@ -71,6 +76,7 @@ func newFixture(t *testing.T) testFixture {
 		faculty:      faculty,
 		agencySup:    agencySup,
 		otherFaculty: otherFaculty,
+		uploadsDir:   uploadsDir,
 	}
 }
 
@@ -103,6 +109,13 @@ func TestCreate_DuplicateDateRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for duplicate report date, got nil")
 	}
+	files, err := os.ReadDir(filepath.Join(f.uploadsDir, "daily-reports"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("stored files = %d, want only the original PDF", len(files))
+	}
 }
 
 func TestCreate_NoActivePracticum(t *testing.T) {
@@ -129,7 +142,7 @@ func TestFacultyReview_RejectedBeforeAgencyApproval(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	_, err = f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, true)
+	_, err = f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, reportreview.Input{Decision: "approved"})
 	if !errors.Is(err, dailyreports.ErrAgencyReviewFirst) {
 		t.Fatalf("error = %v, want ErrAgencyReviewFirst", err)
 	}
@@ -144,7 +157,7 @@ func TestSequentialApproval_AgencyThenFaculty(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	afterAgency, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, true)
+	afterAgency, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "approved"})
 	if err != nil {
 		t.Fatalf("AgencyReview returned error: %v", err)
 	}
@@ -152,7 +165,7 @@ func TestSequentialApproval_AgencyThenFaculty(t *testing.T) {
 		t.Fatalf("AgencyStatus = %v, want approved", afterAgency.AgencyStatus)
 	}
 
-	afterFaculty, err := f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, true)
+	afterFaculty, err := f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, reportreview.Input{Decision: "approved"})
 	if err != nil {
 		t.Fatalf("FacultyReview returned error: %v", err)
 	}
@@ -170,7 +183,7 @@ func TestAgencyReview_RejectsUnassignedSupervisor(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	_, err = f.svc.AgencyReview(ctx, report.ID, f.otherFaculty.ID, true)
+	_, err = f.svc.AgencyReview(ctx, report.ID, f.otherFaculty.ID, reportreview.Input{Decision: "approved"})
 	if !errors.Is(err, dailyreports.ErrNotAssignedSupervisor) {
 		t.Fatalf("error = %v, want ErrNotAssignedSupervisor", err)
 	}
@@ -185,10 +198,10 @@ func TestAgencyReview_CannotReviewTwice(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, true); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "approved"}); err != nil {
 		t.Fatalf("first AgencyReview returned error: %v", err)
 	}
-	_, err = f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, false)
+	_, err = f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "rejected", Comment: "Please correct the report."})
 	if !errors.Is(err, dailyreports.ErrAlreadyReviewedByRole) {
 		t.Fatalf("error = %v, want ErrAlreadyReviewedByRole", err)
 	}
@@ -219,7 +232,7 @@ func TestListPendingForSupervisor_AgencyBeforeApprovalFacultyAfter(t *testing.T)
 		t.Fatalf("len(facultyPendingBefore) = %d, want 0 (agency hasn't approved yet)", len(facultyPendingBefore))
 	}
 
-	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, true); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "approved"}); err != nil {
 		t.Fatalf("AgencyReview returned error: %v", err)
 	}
 
@@ -278,5 +291,34 @@ func TestGetFileForDownload_UnassignedSupervisorForbidden(t *testing.T) {
 	_, _, err = f.svc.GetFileForDownload(ctx, report.ID, f.otherFaculty.ID, false)
 	if !errors.Is(err, dailyreports.ErrNotAssignedSupervisor) {
 		t.Fatalf("error = %v, want ErrNotAssignedSupervisor", err)
+	}
+}
+
+func TestResubmit_RequiresCorrectionAndKeepsRejectedPDF(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	original, err := f.svc.Create(ctx, f.student.ID, parseDate(t, "2026-01-05"), "original.pdf", strings.NewReader("%PDF-1.4 original"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.AgencyReview(ctx, original.ID, f.agencySup.ID, reportreview.Input{Decision: "rejected", Comment: "   "}); !errors.Is(err, reportreview.ErrCorrectionRequired) {
+		t.Fatalf("rejected without correction: got %v", err)
+	}
+	rejected, err := f.svc.AgencyReview(ctx, original.ID, f.agencySup.ID, reportreview.Input{Decision: "rejected", Comment: " Add the missing page. "})
+	if err != nil || rejected.RejectionComment.String != "Add the missing page." {
+		t.Fatalf("rejection = %v, err = %v", rejected.RejectionComment, err)
+	}
+	replacement, err := f.svc.Resubmit(ctx, original.ID, f.student.ID, 1, "replacement.pdf", strings.NewReader("%PDF-1.4 replacement"))
+	if err != nil || replacement.Revision != 2 || replacement.AgencyStatus != sqlcgen.ReviewDecisionPending || replacement.FacultyStatus != sqlcgen.ReviewDecisionPending {
+		t.Fatalf("replacement = %+v, err = %v", replacement, err)
+	}
+	for path, want := range map[string]string{original.FilePath: "%PDF-1.4 original", replacement.FilePath: "%PDF-1.4 replacement"} {
+		got, err := os.ReadFile(filepath.Join(f.uploadsDir, path))
+		if err != nil || string(got) != want {
+			t.Fatalf("stored PDF %s = %q, err = %v", path, got, err)
+		}
+	}
+	if _, err := f.svc.AgencyReview(ctx, original.ID, f.agencySup.ID, reportreview.Input{Decision: "approved", Revision: 1}); !errors.Is(err, reportreview.ErrChanged) {
+		t.Fatalf("stale review got %v, want revision conflict", err)
 	}
 }

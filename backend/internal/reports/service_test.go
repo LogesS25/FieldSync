@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
 	"github.com/fieldsync/backend/internal/notifications"
 	"github.com/fieldsync/backend/internal/practicums"
+	"github.com/fieldsync/backend/internal/reportreview"
 	"github.com/fieldsync/backend/internal/reports"
 	"github.com/fieldsync/backend/internal/testutil"
 )
@@ -112,7 +114,7 @@ func TestFacultyReview_RejectedBeforeAgencyApproval(t *testing.T) {
 		t.Fatalf("Submit returned error: %v", err)
 	}
 
-	_, err = f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, true)
+	_, err = f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, reportreview.Input{Decision: "approved"})
 	if !errors.Is(err, reports.ErrAgencyReviewFirst) {
 		t.Fatalf("error = %v, want ErrAgencyReviewFirst", err)
 	}
@@ -127,11 +129,11 @@ func TestSequentialApproval_AgencyThenFaculty(t *testing.T) {
 		t.Fatalf("Submit returned error: %v", err)
 	}
 
-	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, true); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "approved"}); err != nil {
 		t.Fatalf("AgencyReview returned error: %v", err)
 	}
 
-	afterFaculty, err := f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, true)
+	afterFaculty, err := f.svc.FacultyReview(ctx, report.ID, f.faculty.ID, reportreview.Input{Decision: "approved"})
 	if err != nil {
 		t.Fatalf("FacultyReview returned error: %v", err)
 	}
@@ -149,7 +151,7 @@ func TestAgencyReview_RejectsUnassignedSupervisor(t *testing.T) {
 		t.Fatalf("Submit returned error: %v", err)
 	}
 
-	_, err = f.svc.AgencyReview(ctx, report.ID, f.otherFaculty.ID, true)
+	_, err = f.svc.AgencyReview(ctx, report.ID, f.otherFaculty.ID, reportreview.Input{Decision: "approved"})
 	if !errors.Is(err, reports.ErrNotAssignedSupervisor) {
 		t.Fatalf("error = %v, want ErrNotAssignedSupervisor", err)
 	}
@@ -173,7 +175,7 @@ func TestResubmit_RejectsWhenNotYetReviewed(t *testing.T) {
 		t.Fatalf("Submit returned error: %v", err)
 	}
 
-	_, err = f.svc.Resubmit(ctx, report.ID, f.student.ID, "Trying to resubmit early.")
+	_, err = f.svc.Resubmit(ctx, report.ID, f.student.ID, "Trying to resubmit early.", 1)
 	if !errors.Is(err, reports.ErrNotRejected) {
 		t.Fatalf("error = %v, want ErrNotRejected", err)
 	}
@@ -187,11 +189,11 @@ func TestResubmit_AfterRejectionGoesThroughApprovalAgain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Submit returned error: %v", err)
 	}
-	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, false); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "rejected", Comment: "Please correct the report."}); err != nil {
 		t.Fatalf("AgencyReview returned error: %v", err)
 	}
 
-	resubmitted, err := f.svc.Resubmit(ctx, report.ID, f.student.ID, "Revised submission.")
+	resubmitted, err := f.svc.Resubmit(ctx, report.ID, f.student.ID, "Revised submission.", 1)
 	if err != nil {
 		t.Fatalf("Resubmit returned error: %v", err)
 	}
@@ -204,7 +206,7 @@ func TestResubmit_AfterRejectionGoesThroughApprovalAgain(t *testing.T) {
 
 	// The resubmitted report should now behave exactly like a fresh
 	// submission for review purposes.
-	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, true); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "approved", Revision: resubmitted.Revision}); err != nil {
 		t.Fatalf("AgencyReview after resubmit returned error: %v", err)
 	}
 }
@@ -217,13 +219,50 @@ func TestResubmit_RejectsWrongStudent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Submit returned error: %v", err)
 	}
-	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, false); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "rejected", Comment: "Please correct the report."}); err != nil {
 		t.Fatalf("AgencyReview returned error: %v", err)
 	}
 
 	otherStudent := testutil.CreateTestUser(t, f.queries, sqlcgen.UserRoleStudent)
-	_, err = f.svc.Resubmit(ctx, report.ID, otherStudent.ID, "Should be rejected.")
+	_, err = f.svc.Resubmit(ctx, report.ID, otherStudent.ID, "Should be rejected.", 1)
 	if !errors.Is(err, reports.ErrNotYourReport) {
 		t.Fatalf("error = %v, want ErrNotYourReport", err)
+	}
+}
+
+func TestDeadlineBlocksInitialSubmissionButAllowsCorrection(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	practicumID, err := f.queries.GetActivePracticumIDForStudent(ctx, f.student.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	practicum, err := f.queries.GetPracticumByID(ctx, practicumID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := pgtype.Timestamptz{Time: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), Valid: true}
+	deadline := sqlcgen.SetConsolidatedReportDeadlineParams{ID: practicum.InstitutionID, Deadline: past}
+	if _, err := f.queries.SetConsolidatedReportDeadline(ctx, deadline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Submit(ctx, f.student.ID, "Late submission."); !errors.Is(err, reports.ErrDeadlinePassed) {
+		t.Fatalf("late submission: got %v, want deadline conflict", err)
+	}
+	if _, err := f.queries.SetConsolidatedReportDeadline(ctx, sqlcgen.SetConsolidatedReportDeadlineParams{ID: practicum.InstitutionID}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := f.svc.Submit(ctx, f.student.ID, "Original submission.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.queries.SetConsolidatedReportDeadline(ctx, deadline); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.AgencyReview(ctx, report.ID, f.agencySup.ID, reportreview.Input{Decision: "rejected", Comment: "Please attach the revised summary."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Resubmit(ctx, report.ID, f.student.ID, "Corrected submission.", 1); err != nil {
+		t.Fatalf("correction after the initial deadline: %v", err)
 	}
 }

@@ -2,7 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/fieldsync/backend/internal/config"
 	"github.com/fieldsync/backend/internal/db"
@@ -15,7 +21,8 @@ func main() {
 		log.Fatalf("loading config: %v", err)
 	}
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -28,8 +35,26 @@ func main() {
 		log.Fatalf("setting up router: %v", err)
 	}
 
-	log.Printf("fieldsync api listening on :%s (env=%s)", cfg.Port, cfg.Env)
-	if err := router.Run(":" + cfg.Port); err != nil {
-		log.Fatalf("server error: %v", err)
+	server := &http.Server{
+		Addr: ":" + cfg.Port, Handler: router,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	failure := make(chan error, 1)
+	go func() {
+		log.Printf("fieldsync api listening on %s (env=%s)", server.Addr, cfg.Env)
+		failure <- server.ListenAndServe()
+	}()
+	select {
+	case err := <-failure:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server error: %v", err)
+		}
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			log.Fatalf("server shutdown: %v", err)
+		}
 	}
 }

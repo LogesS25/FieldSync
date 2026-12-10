@@ -29,19 +29,21 @@ const VARIANT_TEXT: Record<ButtonVariant, string> = {
 const SPINNER_COLOR: Record<ButtonVariant, string> = {
   brand: '#ffffff',
   danger: '#ffffff',
-  neutral: '#334155',
-  outline: '#334155',
+  neutral: '#435045',
+  outline: '#435045',
 };
 
 export function PrimaryButton({ label, onPress, disabled, loading, variant = 'brand' }: PrimaryButtonProps) {
   return (
     <Pressable
-      className={`flex-row items-center justify-center gap-2 rounded-xl py-3.5 disabled:opacity-50 ${VARIANT_STYLES[variant]}`}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      className={`min-h-[46px] flex-row items-center justify-center gap-2 rounded-xl px-3 py-3 disabled:opacity-50 ${VARIANT_STYLES[variant]}`}
       disabled={disabled || loading}
       onPress={onPress}
     >
       {loading ? <ActivityIndicator size="small" color={SPINNER_COLOR[variant]} /> : null}
-      <Text className={`font-semibold ${VARIANT_TEXT[variant]}`}>{label}</Text>
+      <Text className={`shrink text-center font-semibold ${VARIANT_TEXT[variant]}`}>{label}</Text>
     </Pressable>
   );
 }

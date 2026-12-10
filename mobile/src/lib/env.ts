@@ -6,3 +6,5 @@ export const API_URL: string =
   process.env.EXPO_PUBLIC_API_URL ??
   (Constants.expoConfig?.extra?.apiUrl as string | undefined) ??
   'http://localhost:8090';
+
+export const ALLOW_SELF_REGISTRATION = Constants.expoConfig?.extra?.allowSelfRegistration !== false;

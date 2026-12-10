@@ -23,7 +23,7 @@ func newTestRouter(t *testing.T) (*gin.Engine, *sqlcgen.Queries) {
 
 	svc, queries := newTestService(t, time.Hour, 30*24*time.Hour)
 	r := gin.New()
-	auth.NewHandler(svc).RegisterRoutes(r)
+	auth.NewHandler(svc).RegisterRoutes(r, true)
 	return r, queries
 }
 

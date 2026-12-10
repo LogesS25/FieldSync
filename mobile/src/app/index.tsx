@@ -45,7 +45,7 @@ export default function Index() {
   return (
     <View className="flex-1 items-center justify-center bg-white px-8">
       <View className="mb-4 h-12 w-12 items-center justify-center rounded-2xl bg-slate-100">
-        <Ionicons name="construct-outline" size={22} color="#64748b" />
+        <Ionicons name="construct-outline" size={22} color="#586458" />
       </View>
       <Text className="text-center text-base font-semibold text-slate-800">
         Administrator accounts aren&apos;t supported in the mobile app yet.

@@ -9,7 +9,6 @@ import (
 	"github.com/fieldsync/backend/internal/auth"
 	"github.com/fieldsync/backend/internal/db"
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
-	"github.com/fieldsync/backend/internal/practicums"
 )
 
 type Handler struct {
@@ -25,6 +24,10 @@ func (h *Handler) RegisterRoutes(r gin.IRouter, jwtSecret string) {
 	r.GET("/team-requests/me", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.listMine)
 	r.GET("/team-requests/pending", auth.RequireAuth(jwtSecret), auth.RequireRole("faculty_supervisor", "agency_supervisor"), h.listPending)
 	r.POST("/team-requests/:id/respond", auth.RequireAuth(jwtSecret), auth.RequireRole("faculty_supervisor", "agency_supervisor"), h.respond)
+	r.POST("/assignment-changes", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.requestAssignmentChange)
+	r.GET("/assignment-changes/me", auth.RequireAuth(jwtSecret), auth.RequireRole("student"), h.listStudentAssignmentChanges)
+	r.GET("/assignment-changes/pending", auth.RequireAuth(jwtSecret), auth.RequireRole("administrator"), h.listPendingAssignmentChanges)
+	r.POST("/assignment-changes/:id/review", auth.RequireAuth(jwtSecret), auth.RequireRole("administrator"), h.reviewAssignmentChange)
 }
 
 type createRequest struct {
@@ -184,9 +187,7 @@ func respondServiceError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrNotYourRequest):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrAlreadyDecided):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-	case errors.Is(err, practicums.ErrAlreadyAssigned):
+	case errors.Is(err, ErrAlreadyDecided), errors.Is(err, ErrActivePracticum):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "an unexpected error occurred"})

@@ -33,3 +33,9 @@ SELECT * FROM manuals ORDER BY institution_id;
 
 -- name: DeleteManual :exec
 DELETE FROM manuals WHERE institution_id = $1;
+
+-- name: ListObsoleteManualFiles :many
+SELECT file_path FROM obsolete_manual_files WHERE institution_id = $1;
+
+-- name: AcknowledgeObsoleteManualFiles :exec
+DELETE FROM obsolete_manual_files WHERE file_path = ANY(sqlc.arg('file_paths')::text[]);

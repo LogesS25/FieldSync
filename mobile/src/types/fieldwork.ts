@@ -1,4 +1,10 @@
 export type ReviewDecision = 'pending' | 'approved' | 'rejected';
+export interface ReportReview {
+  decision: Exclude<ReviewDecision, 'pending'>;
+  revision: number;
+  comment?: string;
+}
+
 export type AttendanceSession = 'morning' | 'evening';
 export type TeamRequestDecision = 'pending' | 'accepted' | 'rejected';
 
@@ -8,8 +14,12 @@ export interface AttendanceRecord {
   attendanceDate: string;
   session: AttendanceSession;
   hours: number | null;
+  signedInAt: string | null;
+  signedOutAt: string | null;
   agencyStatus: ReviewDecision;
   facultyStatus: ReviewDecision;
+  revision: number;
+  rejectionComment: string | null;
 }
 
 export interface ConsolidatedReport {
@@ -18,6 +28,8 @@ export interface ConsolidatedReport {
   summary: string;
   agencyStatus: ReviewDecision;
   facultyStatus: ReviewDecision;
+  revision: number;
+  rejectionComment: string | null;
   submittedAt: string;
 }
 

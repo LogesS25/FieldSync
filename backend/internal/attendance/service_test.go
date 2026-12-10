@@ -135,7 +135,7 @@ func TestFacultyReview_RejectedBeforeAgencyApproval(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	_, err = f.svc.FacultyReview(ctx, record.ID, f.faculty.ID, true)
+	_, err = f.svc.FacultyReview(ctx, record.ID, f.faculty.ID, attendance.ReviewInput{Approve: true, Revision: 1})
 	if !errors.Is(err, attendance.ErrAgencyReviewFirst) {
 		t.Fatalf("error = %v, want ErrAgencyReviewFirst", err)
 	}
@@ -152,7 +152,7 @@ func TestSequentialApproval_AgencyThenFaculty(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	afterAgency, err := f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, true)
+	afterAgency, err := f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, attendance.ReviewInput{Approve: true, Revision: 1})
 	if err != nil {
 		t.Fatalf("AgencyReview returned error: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestSequentialApproval_AgencyThenFaculty(t *testing.T) {
 		t.Fatalf("AgencyStatus = %v, want approved", afterAgency.AgencyStatus)
 	}
 
-	afterFaculty, err := f.svc.FacultyReview(ctx, record.ID, f.faculty.ID, true)
+	afterFaculty, err := f.svc.FacultyReview(ctx, record.ID, f.faculty.ID, attendance.ReviewInput{Approve: true, Revision: 1})
 	if err != nil {
 		t.Fatalf("FacultyReview returned error: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestAgencyReview_RejectsUnassignedSupervisor(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	_, err = f.svc.AgencyReview(ctx, record.ID, f.otherFaculty.ID, true)
+	_, err = f.svc.AgencyReview(ctx, record.ID, f.otherFaculty.ID, attendance.ReviewInput{Approve: true, Revision: 1})
 	if !errors.Is(err, attendance.ErrNotAssignedSupervisor) {
 		t.Fatalf("error = %v, want ErrNotAssignedSupervisor", err)
 	}
@@ -197,10 +197,10 @@ func TestAgencyReview_CannotReviewTwice(t *testing.T) {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
-	if _, err := f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, true); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, attendance.ReviewInput{Approve: true, Revision: 1}); err != nil {
 		t.Fatalf("first AgencyReview returned error: %v", err)
 	}
-	_, err = f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, false)
+	_, err = f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, attendance.ReviewInput{Revision: 1})
 	if !errors.Is(err, attendance.ErrAlreadyReviewedByRole) {
 		t.Fatalf("error = %v, want ErrAlreadyReviewedByRole", err)
 	}
@@ -233,7 +233,7 @@ func TestListPendingForSupervisor_AgencyBeforeApprovalFacultyAfter(t *testing.T)
 		t.Fatalf("len(facultyPendingBefore) = %d, want 0 (agency hasn't approved yet)", len(facultyPendingBefore))
 	}
 
-	if _, err := f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, true); err != nil {
+	if _, err := f.svc.AgencyReview(ctx, record.ID, f.agencySup.ID, attendance.ReviewInput{Approve: true, Revision: 1}); err != nil {
 		t.Fatalf("AgencyReview returned error: %v", err)
 	}
 

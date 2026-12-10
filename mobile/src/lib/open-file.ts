@@ -8,18 +8,27 @@ import * as Sharing from 'expo-sharing';
 // viewer.
 export async function openAuthenticatedFile(url: string, accessToken: string, filename: string): Promise<void> {
   if (Platform.OS === 'web') {
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!response.ok) throw new Error('Could not download file');
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    window.open(objectUrl, '_blank');
+    const preview = window.open('', '_blank');
+    if (!preview) throw new Error('Could not open a preview tab');
+    preview.opener = null;
+    try {
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (!response.ok) throw new Error('Could not download file');
+      const objectUrl = URL.createObjectURL(await response.blob());
+      preview.location.replace(objectUrl);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 120_000);
+    } catch (error) {
+      preview.close();
+      throw error;
+    }
     return;
   }
 
   const localUri = FileSystem.cacheDirectory + filename;
-  const { uri } = await FileSystem.downloadAsync(url, localUri, {
+  const { uri, status } = await FileSystem.downloadAsync(url, localUri, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
+  if (status < 200 || status >= 300) throw new Error('Could not download file');
 
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(uri);

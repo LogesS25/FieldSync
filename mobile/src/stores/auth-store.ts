@@ -41,7 +41,7 @@ export const useAuthStore = create<AuthState>()(
         pushToken: null,
         setSession: (user, accessToken, refreshToken) => set({ user, accessToken, refreshToken }),
         setAccessToken: (accessToken) => set({ accessToken }),
-        clearSession: () => set({ user: null, accessToken: null, refreshToken: null }),
+        clearSession: () => set({ user: null, accessToken: null, refreshToken: null, pushToken: null }),
         setHasHydrated: (value) => set({ hasHydrated: value }),
         setPushToken: (token) => set({ pushToken: token }),
       };

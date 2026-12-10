@@ -1,0 +1,2 @@
+DROP TABLE practicum_scheduled_sessions;
+DROP TABLE university_readiness_policies;

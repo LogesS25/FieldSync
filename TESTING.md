@@ -1,18 +1,26 @@
 # Manual Testing Guide
 
-End-to-end checklist across all three roles. No business-domain knowledge needed — just follow in order.
+End-to-end checklist for student, agency supervisor, faculty supervisor,
+and administrator workflows.
 
 ## Setup
 
-1. Backend: `cd backend && go run ./cmd/api` (port 8090)
+1. Follow the [local setup in the README](./README.md#running-locally) to apply migrations, generate SQLC code, and start the API (port 8090).
 2. Mobile: `cd mobile && npm start` (not `npx expo start` — `npm start` auto-fixes your LAN IP first, see below) — press `w` for web, or scan the QR with Expo Go on your phone
 3. Have 3 accounts ready to create: one **Student**, one **Faculty Supervisor**, one **Agency Supervisor**
 
-Existing test data in your dev DB already has a linked university/agency/fieldwork-component combo — when registering, pick:
+If your dev database contains the previous test fixtures, register with:
 - University: **Gap Test University**
 - Agency: **Gap Test Agency**
 
-(Any matching university+agency pair works, just make sure agency and fieldwork component belong to the *same* university you pick.)
+For a fresh database, use the administrator API in the README to create a university with an agency and a fieldwork component. Use that university and agency throughout this checklist.
+
+On web, check the workspace at desktop and phone widths. Both have four
+primary destinations, with a sidebar on desktop and a bottom bar on phones.
+From Home, open two different shortcuts into Fieldwork or Review and verify
+the intended segment opens each time. Reload a segment URL to verify it
+stays selected. Check that the student Home shows one agency supervisor
+and one faculty supervisor for the demo practicum.
 
 **If every screen fails at once** ("something went wrong" everywhere, nothing loads): your machine's LAN IP probably changed. `npm start` auto-corrects `mobile/.env` before launching — just make sure you used `npm start`, not `npx expo start`, and do a full restart (not just a reload).
 
@@ -61,20 +69,31 @@ As **Student** → Fieldwork tab → Attendance segment:
 - [ ] Record one **morning** and one **evening** entry for the same date (two separate submissions)
 - [ ] Try submitting the same date+session twice → should be rejected (already recorded)
 
-As **Agency Supervisor** then **Faculty Supervisor** → Review tab → Attendance segment:
-- [ ] Approve both entries (agency first, then faculty) — same sequencing check as daily reports
-- [ ] Try rejecting one entry as agency supervisor to confirm reject also works
+As **Agency Supervisor** → Review tab → Attendance segment:
+- [ ] Approve the morning entry and reject the evening entry with a correction
+- [ ] Check that a blank correction cannot be sent
+
+As **Student** → Fieldwork tab → Attendance segment:
+- [ ] Read the correction on the rejected entry, tap **Correct attendance**, update the entry, and resubmit
+- [ ] Both review badges return to Pending. The resubmission keeps the same attendance entry
+
+As **Faculty Supervisor** → Review tab → Attendance segment:
+- [ ] The morning entry is available. The corrected evening entry appears after the agency supervisor approves it
+- [ ] Reject the morning entry with a correction and repeat the student resubmission. Confirm it returns to the agency queue for fresh review
+
+As **Agency Supervisor** then **Faculty Supervisor**:
+- [ ] Approve the corrected entries in sequence
 
 ## 5. Consolidated report + resubmission
 
-As **Student** → Fieldwork tab → Reports segment:
+As **Student** → Fieldwork tab → Consolidated segment:
 - [ ] Submit a summary
 - [ ] Try submitting a second one → should be rejected (only one allowed)
 
-As **Agency Supervisor** → Review tab → Evaluations segment:
+As **Agency Supervisor** → Review tab → Consolidated segment:
 - [ ] **Reject** the report
 
-As **Student** → Fieldwork tab → Reports segment:
+As **Student** → Fieldwork tab → Consolidated segment:
 - [ ] A "Resubmit Report" form now appears → update summary → Resubmit
 - [ ] Status resets to pending for both supervisors
 
@@ -117,16 +136,143 @@ curl -X POST http://localhost:8090/manuals -H "Authorization: Bearer $ADMIN_TOKE
 As **Student** or either **Supervisor** → More tab → Resources:
 - [ ] Manual shows up → View Manual opens/downloads the PDF
 
-## 9. Things that are placeholders (not real yet — just confirm they don't crash)
+## 9. Competencies
 
-- [ ] Student → More → Competencies: shows a "coming soon" screen, no crash
-- [ ] Any role → Resources with no manual uploaded: shows empty state, no crash
+- [ ] As an administrator, add a competency to the demo university catalog.
+- [ ] As a student, open **More → Competencies** and submit two demonstrations
+  of the same competency. Confirm both appear as separate records.
+- [ ] As faculty, confirm the demonstrations stay out of the queue until agency approval.
+- [ ] As agency, reject one demonstration with a correction and approve the other.
+- [ ] As faculty, approve the agency-approved demonstration.
+- [ ] As the student, revise and resubmit the rejected demonstration. Open
+  **Show correction history** and verify the original notes and reviewer comment.
+- [ ] As agency and faculty, approve the corrected revision in sequence.
+- [ ] As an administrator, deactivate the catalog entry. Confirm it disappears
+  from the student picker and earlier demonstrations stay visible.
+
+- [ ] Open Resources for a university without a manual and verify the empty state.
 
 ## 10. Error handling sanity checks
 
 - [ ] Turn off WiFi mid-app, open any tab → shows "Something went wrong" with a Retry button (not a blank screen or infinite spinner)
 - [ ] Tap Retry after reconnecting → loads normally
-- [ ] Sign out (More → Account → Sign out) → back to login screen, session cleared
+- [ ] Open Account from the header avatar and sign out → back to login screen, session cleared
+
+## Release QA baseline, 30 November 2026
+
+Use the [release TODO](./AGENTS.md#release-todo) to track fixes and phase
+completion. This run used a separate PostgreSQL database, a separate
+uploads directory, and synthetic accounts in two universities.
+
+| Area | Scope verified |
+| --- | --- |
+| Accounts and directory | Authenticated student, agency supervisor, faculty supervisor, and administrator. Checked role restrictions, university-scoped directories, administrator API CRUD, password hashes, invalid credentials, and refresh rotation and revocation. |
+| Team and attendance | Verified team formation and assignment rows; simultaneous supervisor acceptance of one request; concurrent duplicate attendance creation; separate morning and evening sessions; wrong-role, ownership and date errors; agency-first review; stale revisions; resubmission; and history and final review state in PostgreSQL. |
+| Reports | Verified sequential approvals, report ownership, unauthenticated and cross-university download rejection, upload size limits, and the stored PDF bytes. Verified consolidated report rejection, resubmission, repeat-submission rejection, and final state in PostgreSQL. |
+| Feedback, manuals, and notifications | Verified feedback from both supervisors, one submission per supervisor per day, manual replacement and university-scoped viewing, notification ownership, and persisted unread and read states. |
+
+The first live pass executed 149 checks, with 144 passing and five findings.
+Three fixes passed 15 follow-up live checks: attendance precision, PDF
+signature validation, and daily-report duplicate-file cleanup. The repeat
+database-backed Go suite passed 182 tests with the race detector enabled.
+
+The built web app was tested in Chrome at desktop and phone widths. The
+student recorded and corrected attendance, uploaded a PDF, and resubmitted a
+consolidated report. Both supervisors signed in, worked through their queues,
+and submitted daily feedback. The walkthrough also covered notification
+read states, manual preview, and administrator sign-in and role routing.
+The administrator used the API for management. PostgreSQL checks matched
+the browser-created attendance, rejection history, approvals, feedback, and
+notification reads. The uploaded PDF also matched its stored bytes.
+
+### Follow-up verification
+
+- **Team formation:** Four competing-request races confirmed that exactly
+  one request forms a practicum. The losing acceptance did not persist.
+  Separate simultaneous agency and faculty responses formed one placement
+  and two supervisor assignments.
+- **Manual storage:** Six concurrent uploads produced one current manual
+  and one corresponding PDF. Deleting the manual removed that file.
+  Interrupted copies are covered by a storage regression test.
+- **Reports:** Verified correction notes, stale revision conflicts, archived
+  PDF bytes and consolidated text, and the university deadline using live
+  HTTP, PostgreSQL, and file checks. Both report types restart at agency
+  review after correction.
+- **Assignment changes:** Verified university scope, administrator-only
+  approval, single-winner concurrent review, historical assignments, and
+  access changing from the former supervisor to the newly assigned one.
+
+The follow-up runs passed 107 and 41 live HTTP, PostgreSQL, and storage
+checks. The final PostgreSQL-backed suite passed 187 Go tests with the race
+detector. Chrome verified both correction workflows at desktop and phone
+widths, and persisted a new student assignment change awaiting administrator
+review. The original demo database was upgraded separately and its active
+practicum remained available.
+
+### Competency verification
+
+- The full race-detector suite passed 189 tests against PostgreSQL.
+  Competency integration tests cover university boundaries, inactive
+  catalog entries, unassigned supervisors, early faculty reviews,
+  blank corrections, and stale revisions.
+- In Chrome at desktop and phone widths, two same-day demonstrations of
+  one competency passed through review. One was rejected, revised, and
+  reviewed again. Direct database checks verified the original evidence
+  and correction, both final approvals, and that one of two
+  concurrent review decisions won.
+
+### Evaluation, attendance, and pilot setup verification
+
+- In Chrome, faculty submitted a final mark before agency. The student
+  saw separate marks of 5 and 8, weighted contributions of 2 and 4.8,
+  and a combined score of 6.8. PostgreSQL contained exactly two mark rows.
+  Automated tests cover the interim opening date, final report prerequisite,
+  authorization, missing or unknown evidence, score limits, duplicate
+  submissions, and preservation of the original policy after configuration
+  changes.
+- The student entered sign-in and sign-out times from a browser set to
+  Asia/Kolkata. An agency supervisor rejected the entry and the student
+  corrected it. PostgreSQL retained the original times with revision 1
+  and the corrected submission returned to pending review.
+- An administrator configured two scheduled sessions. The student saw 50%
+  with one doubly approved session. Two approved demonstrations of the same
+  competency counted as one. Automated checks cover missing schedules,
+  pending approvals, an approved but unscheduled session, schedule
+  deletion, and administrator scope.
+- Two simultaneous migration commands initialized a fresh database with
+  21 ledger entries, with one process applying the migrations and the
+  other reporting that it was current. An injected table conflict caused
+  migration 0003 to fail and rolled back the earlier changes and ledger.
+  The production CORS test verifies allowed and disallowed origins.
+- Ten concurrent requests using one refresh token produced one successful
+  rotation and nine rejections. In Chrome, an interrupted refresh kept the
+  user signed in, and retrying after reconnecting loaded the expected view.
+- The full PostgreSQL-backed suite passed 192 tests with the race detector.
+  Go build, vet, and formatting passed. Expo TypeScript, lint, and bundle
+  export passed for web, iOS, and Android. Physical device behavior remains
+  open.
+
+### Pilot packaging rehearsal
+
+- Built the production Docker image locally from the backend source. The
+  image generated SQLC, ran all 21 migrations on fresh PostgreSQL, and
+  served the API as UID 10001. Verified clean shutdown on SIGTERM.
+- Provisioned administrator, student, faculty supervisor, and agency
+  supervisor accounts, then signed in as each. Verified production rejected
+  public registration and student access to administrator endpoints.
+- Uploaded a synthetic PDF, replaced the container, and retrieved identical
+  bytes. Restored a PostgreSQL dump and matching upload copy into separate
+  local targets and retrieved the same authenticated PDF.
+- Confirmed the hosted Expo configuration rejects missing or HTTP endpoints
+  and disables self-registration. Hosted web, iOS, and Android bundles
+  exported. Native prebuild generated the intended identifiers on both
+  platforms, API level 36 on Android, and an opaque iOS store icon.
+- The PostgreSQL-backed race suite passed 192 tests. TypeScript, Expo lint,
+  Go vet, and Go build passed. Cloud deployment, signed store builds, and
+  installation on physical devices remain open.
+
+Keep physical-device checks, wider concurrency tests, and hosted-environment
+checks open until they have their own recorded results.
 
 ---
 

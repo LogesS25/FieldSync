@@ -11,11 +11,12 @@ import (
 	"errors"
 	"log"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/fieldsync/backend/internal/db/sqlcgen"
 	"github.com/fieldsync/backend/internal/notifications"
-	"github.com/fieldsync/backend/internal/practicums"
 )
 
 var (
@@ -35,16 +36,16 @@ var (
 	ErrRequestNotFound                   = errors.New("team request not found")
 	ErrNotYourRequest                    = errors.New("this request was not sent to you")
 	ErrAlreadyDecided                    = errors.New("you have already responded to this request")
+	ErrActivePracticum                   = errors.New("the student already has an active practicum")
 )
 
 type Service struct {
 	queries       *sqlcgen.Queries
-	practicums    *practicums.Service
 	notifications *notifications.Service
 }
 
-func NewService(queries *sqlcgen.Queries, practicumsService *practicums.Service, notificationsService *notifications.Service) *Service {
-	return &Service{queries: queries, practicums: practicumsService, notifications: notificationsService}
+func NewService(queries *sqlcgen.Queries, notificationsService *notifications.Service) *Service {
+	return &Service{queries: queries, notifications: notificationsService}
 }
 
 // notify is best-effort: a failed notification insert must never fail the
@@ -66,58 +67,22 @@ type CreateRequestInput struct {
 }
 
 func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (sqlcgen.PracticumTeamRequest, error) {
-	student, err := s.queries.GetUserByID(ctx, in.StudentID)
+	institutionID, err := s.validateSelection(ctx, in)
 	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, ErrStudentNotFound
-	}
-	if student.Role != sqlcgen.UserRoleStudent {
-		return sqlcgen.PracticumTeamRequest{}, ErrUserIsNotStudent
-	}
-	if !student.InstitutionID.Valid {
-		return sqlcgen.PracticumTeamRequest{}, ErrStudentHasNoUniversity
-	}
-
-	agency, err := s.queries.GetAgencyByID(ctx, in.AgencyID)
-	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, ErrAgencyNotFound
-	}
-	if agency.InstitutionID != student.InstitutionID {
-		return sqlcgen.PracticumTeamRequest{}, ErrAgencyWrongUniversity
-	}
-
-	faculty, err := s.queries.GetUserByID(ctx, in.FacultySupervisorID)
-	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, ErrFacultyNotFound
-	}
-	if faculty.Role != sqlcgen.UserRoleFacultySupervisor {
-		return sqlcgen.PracticumTeamRequest{}, ErrFacultyWrongRole
-	}
-	if faculty.InstitutionID != student.InstitutionID {
-		return sqlcgen.PracticumTeamRequest{}, ErrFacultyWrongUniversity
-	}
-
-	agencySup, err := s.queries.GetUserByID(ctx, in.AgencySupervisorID)
-	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, ErrAgencySupNotFound
-	}
-	if agencySup.Role != sqlcgen.UserRoleAgencySupervisor {
-		return sqlcgen.PracticumTeamRequest{}, ErrAgencySupWrongRole
-	}
-	if agencySup.AgencyID != in.AgencyID {
-		return sqlcgen.PracticumTeamRequest{}, ErrAgencySupWrongAgency
+		return sqlcgen.PracticumTeamRequest{}, err
 	}
 
 	component, err := s.queries.GetFieldworkComponentByID(ctx, in.FieldworkComponentID)
 	if err != nil {
 		return sqlcgen.PracticumTeamRequest{}, ErrFieldworkComponentNotFound
 	}
-	if component.InstitutionID != student.InstitutionID {
+	if component.InstitutionID != institutionID {
 		return sqlcgen.PracticumTeamRequest{}, ErrFieldworkComponentWrongUniversity
 	}
 
 	request, err := s.queries.CreateTeamRequest(ctx, sqlcgen.CreateTeamRequestParams{
 		StudentID:            in.StudentID,
-		InstitutionID:        student.InstitutionID,
+		InstitutionID:        institutionID,
 		AgencyID:             in.AgencyID,
 		FacultySupervisorID:  in.FacultySupervisorID,
 		AgencySupervisorID:   in.AgencySupervisorID,
@@ -125,6 +90,9 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (sql
 		FieldworkDescription: in.FieldworkDescription,
 		StartDate:            in.StartDate,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqlcgen.PracticumTeamRequest{}, ErrActivePracticum
+	}
 	if err != nil {
 		return sqlcgen.PracticumTeamRequest{}, err
 	}
@@ -137,6 +105,51 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (sql
 	return request, nil
 }
 
+func (s *Service) validateSelection(ctx context.Context, in CreateRequestInput) (pgtype.UUID, error) {
+	student, err := s.queries.GetUserByID(ctx, in.StudentID)
+	if err != nil {
+		return pgtype.UUID{}, ErrStudentNotFound
+	}
+	if student.Role != sqlcgen.UserRoleStudent {
+		return pgtype.UUID{}, ErrUserIsNotStudent
+	}
+	if !student.InstitutionID.Valid {
+		return pgtype.UUID{}, ErrStudentHasNoUniversity
+	}
+
+	agency, err := s.queries.GetAgencyByID(ctx, in.AgencyID)
+	if err != nil {
+		return pgtype.UUID{}, ErrAgencyNotFound
+	}
+	if agency.InstitutionID != student.InstitutionID {
+		return pgtype.UUID{}, ErrAgencyWrongUniversity
+	}
+
+	faculty, err := s.queries.GetUserByID(ctx, in.FacultySupervisorID)
+	if err != nil {
+		return pgtype.UUID{}, ErrFacultyNotFound
+	}
+	if faculty.Role != sqlcgen.UserRoleFacultySupervisor {
+		return pgtype.UUID{}, ErrFacultyWrongRole
+	}
+	if faculty.InstitutionID != student.InstitutionID {
+		return pgtype.UUID{}, ErrFacultyWrongUniversity
+	}
+
+	agencySup, err := s.queries.GetUserByID(ctx, in.AgencySupervisorID)
+	if err != nil {
+		return pgtype.UUID{}, ErrAgencySupNotFound
+	}
+	if agencySup.Role != sqlcgen.UserRoleAgencySupervisor {
+		return pgtype.UUID{}, ErrAgencySupWrongRole
+	}
+	if agencySup.AgencyID != in.AgencyID {
+		return pgtype.UUID{}, ErrAgencySupWrongAgency
+	}
+
+	return student.InstitutionID, nil
+}
+
 func (s *Service) ListForStudent(ctx context.Context, studentID pgtype.UUID) ([]sqlcgen.PracticumTeamRequest, error) {
 	return s.queries.ListTeamRequestsForStudent(ctx, studentID)
 }
@@ -145,111 +158,71 @@ func (s *Service) ListForSupervisor(ctx context.Context, supervisorID pgtype.UUI
 	return s.queries.ListTeamRequestsForSupervisor(ctx, supervisorID)
 }
 
-// RespondAsFaculty and RespondAsAgency are separate methods (rather than one
-// generic "respond" taking a role) because the ownership check and the
-// column being written genuinely differ per side — collapsing them would
-// need a role-keyed branch internally anyway.
 func (s *Service) RespondAsFaculty(ctx context.Context, requestID, supervisorID pgtype.UUID, accept bool) (sqlcgen.PracticumTeamRequest, error) {
-	request, err := s.queries.GetTeamRequestByID(ctx, requestID)
-	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, ErrRequestNotFound
-	}
-	if request.FacultySupervisorID != supervisorID {
-		return sqlcgen.PracticumTeamRequest{}, ErrNotYourRequest
-	}
-	if request.FacultyDecision != sqlcgen.TeamRequestDecisionPending {
-		return sqlcgen.PracticumTeamRequest{}, ErrAlreadyDecided
-	}
-
-	decision := sqlcgen.TeamRequestDecisionRejected
-	if accept {
-		decision = sqlcgen.TeamRequestDecisionAccepted
-	}
-
-	updated, err := s.queries.SetFacultyDecision(ctx, sqlcgen.SetFacultyDecisionParams{
-		ID:              requestID,
-		FacultyDecision: decision,
-	})
-	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, err
-	}
-
-	s.notify(ctx, updated.StudentID, "Your faculty supervisor "+decisionVerb(accept)+" your team request.")
-	return s.maybeFormTeam(ctx, updated)
+	return s.respond(ctx, requestID, supervisorID, accept, true)
 }
 
 func (s *Service) RespondAsAgency(ctx context.Context, requestID, supervisorID pgtype.UUID, accept bool) (sqlcgen.PracticumTeamRequest, error) {
-	request, err := s.queries.GetTeamRequestByID(ctx, requestID)
-	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, ErrRequestNotFound
-	}
-	if request.AgencySupervisorID != supervisorID {
-		return sqlcgen.PracticumTeamRequest{}, ErrNotYourRequest
-	}
-	if request.AgencyDecision != sqlcgen.TeamRequestDecisionPending {
-		return sqlcgen.PracticumTeamRequest{}, ErrAlreadyDecided
-	}
+	return s.respond(ctx, requestID, supervisorID, accept, false)
+}
 
+func (s *Service) respond(ctx context.Context, requestID, supervisorID pgtype.UUID, accept, isFaculty bool) (sqlcgen.PracticumTeamRequest, error) {
 	decision := sqlcgen.TeamRequestDecisionRejected
 	if accept {
 		decision = sqlcgen.TeamRequestDecisionAccepted
 	}
-
-	updated, err := s.queries.SetAgencyDecision(ctx, sqlcgen.SetAgencyDecisionParams{
-		ID:             requestID,
-		AgencyDecision: decision,
+	request, err := s.queries.RespondToTeamRequest(ctx, sqlcgen.RespondToTeamRequestParams{
+		ID: requestID, SupervisorID: supervisorID, IsFaculty: isFaculty, Decision: decision,
 	})
-	if err != nil {
-		return sqlcgen.PracticumTeamRequest{}, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		return request, s.responseConflict(ctx, requestID, supervisorID, isFaculty)
 	}
-
-	s.notify(ctx, updated.StudentID, "Your agency supervisor "+decisionVerb(accept)+" your team request.")
-	return s.maybeFormTeam(ctx, updated)
-}
-
-func decisionVerb(accept bool) string {
-	if accept {
-		return "accepted"
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "practicums_one_active_per_student" {
+		return request, ErrActivePracticum
 	}
-	return "rejected"
-}
-
-// maybeFormTeam creates the Practicum, Placement, and both
-// SupervisorAssignments the moment both decisions are 'accepted' — the
-// business requirements' diagram (§8) treats "both accept" as the trigger
-// for the practicum team to exist.
-func (s *Service) maybeFormTeam(ctx context.Context, request sqlcgen.PracticumTeamRequest) (sqlcgen.PracticumTeamRequest, error) {
-	if request.FacultyDecision != sqlcgen.TeamRequestDecisionAccepted ||
-		request.AgencyDecision != sqlcgen.TeamRequestDecisionAccepted {
-		return request, nil
-	}
-
-	practicum, err := s.practicums.CreatePracticum(ctx, request.StudentID, request.InstitutionID, request.StartDate, pgtype.Date{})
 	if err != nil {
 		return request, err
 	}
-	if _, err := s.practicums.CreatePlacement(ctx, practicum.ID, request.AgencyID, request.StartDate, pgtype.Date{}); err != nil {
-		return request, err
-	}
-	if _, err := s.practicums.CreateSupervisorAssignment(ctx, practicum.ID, request.FacultySupervisorID); err != nil {
-		return request, err
-	}
-	if _, err := s.practicums.CreateSupervisorAssignment(ctx, practicum.ID, request.AgencySupervisorID); err != nil {
-		return request, err
-	}
 
-	if err := s.queries.MarkTeamRequestFormed(ctx, sqlcgen.MarkTeamRequestFormedParams{
-		ID:                request.ID,
-		FormedPracticumID: practicum.ID,
-	}); err != nil {
-		return request, err
+	role := "agency"
+	if isFaculty {
+		role = "faculty"
 	}
-
-	request.FormedPracticumID = practicum.ID
-
-	s.notify(ctx, request.StudentID, "Your practicum team has been formed.")
-	s.notify(ctx, request.FacultySupervisorID, "The practicum team has been formed.")
-	s.notify(ctx, request.AgencySupervisorID, "The practicum team has been formed.")
-
+	s.notify(ctx, request.StudentID, "Your "+role+" supervisor "+string(decision)+" your team request.")
+	if request.FormedPracticumID.Valid {
+		s.notify(ctx, request.StudentID, "Your practicum team has been formed.")
+		s.notify(ctx, request.FacultySupervisorID, "The practicum team has been formed.")
+		s.notify(ctx, request.AgencySupervisorID, "The practicum team has been formed.")
+	}
 	return request, nil
+}
+
+func (s *Service) responseConflict(ctx context.Context, requestID, supervisorID pgtype.UUID, isFaculty bool) error {
+	request, err := s.queries.GetTeamRequestByID(ctx, requestID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrRequestNotFound
+	}
+	if err != nil {
+		return err
+	}
+	assignedSupervisor := request.AgencySupervisorID
+	decision := request.AgencyDecision
+	if isFaculty {
+		assignedSupervisor = request.FacultySupervisorID
+		decision = request.FacultyDecision
+	}
+	if assignedSupervisor != supervisorID {
+		return ErrNotYourRequest
+	}
+	if decision == sqlcgen.TeamRequestDecisionPending {
+		_, err := s.queries.GetActivePracticumIDForStudent(ctx, request.StudentID)
+		if err == nil {
+			return ErrActivePracticum
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+	}
+	return ErrAlreadyDecided
 }

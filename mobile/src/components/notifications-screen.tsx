@@ -101,7 +101,7 @@ function NotificationCard({
             <Ionicons
               name={isUnread ? 'notifications' : 'notifications-outline'}
               size={15}
-              color={isUnread ? '#4338ca' : '#94a3b8'}
+              color={isUnread ? '#24513e' : '#657064'}
             />
           </View>
           <View className="flex-1">

@@ -129,7 +129,7 @@ func TestResubmitFlow_RejectThenResubmitThenApprove(t *testing.T) {
 	}
 	reportID := created["id"].(string)
 
-	rejectRec := doJSON(t, r, http.MethodPost, "/consolidated-reports/"+reportID+"/agency-review", tokenFor(t, f.agencySup), map[string]string{"decision": "rejected"})
+	rejectRec := doJSON(t, r, http.MethodPost, "/consolidated-reports/"+reportID+"/agency-review", tokenFor(t, f.agencySup), map[string]string{"decision": "rejected", "comment": "Please correct the report."})
 	if rejectRec.Code != http.StatusOK {
 		t.Fatalf("reject status = %d, want %d; body = %s", rejectRec.Code, http.StatusOK, rejectRec.Body.String())
 	}
@@ -148,7 +148,7 @@ func TestResubmitFlow_RejectThenResubmitThenApprove(t *testing.T) {
 		t.Fatalf("agencyStatus = %v, want pending after resubmit", resubmitted["agencyStatus"])
 	}
 
-	approveRec := doJSON(t, r, http.MethodPost, "/consolidated-reports/"+reportID+"/agency-review", tokenFor(t, f.agencySup), map[string]string{"decision": "approved"})
+	approveRec := doJSON(t, r, http.MethodPost, "/consolidated-reports/"+reportID+"/agency-review", tokenFor(t, f.agencySup), map[string]any{"decision": "approved", "revision": 2})
 	if approveRec.Code != http.StatusOK {
 		t.Fatalf("post-resubmit approve status = %d, want %d; body = %s", approveRec.Code, http.StatusOK, approveRec.Body.String())
 	}

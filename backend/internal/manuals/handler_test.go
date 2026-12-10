@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -26,10 +28,15 @@ const testSecret = "test-secret-do-not-use-in-prod"
 
 func newTestRouter(t *testing.T) (*gin.Engine, *sqlcgen.Queries) {
 	t.Helper()
+	return newTestRouterWithStorage(t, t.TempDir())
+}
+
+func newTestRouterWithStorage(t *testing.T, storageDir string) (*gin.Engine, *sqlcgen.Queries) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	queries := testutil.NewTestQueries(t)
-	store, err := storage.New(t.TempDir())
+	store, err := storage.New(storageDir)
 	if err != nil {
 		t.Fatalf("storage.New: %v", err)
 	}
@@ -144,14 +151,15 @@ func TestUploadHandler_RejectsNonPDF(t *testing.T) {
 	admin := testutil.CreateTestUser(t, queries, sqlcgen.UserRoleAdministrator)
 	institution := testutil.CreateTestInstitution(t, queries)
 
-	rec := doUpload(t, r, tokenFor(t, admin), db.UUIDToString(institution.ID), "manual.txt", "text/plain", []byte("not a pdf"))
+	rec := doUpload(t, r, tokenFor(t, admin), db.UUIDToString(institution.ID), "manual.pdf", "application/pdf", []byte("not a pdf"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
 	}
 }
 
 func TestUploadHandler_ReplacesExistingManual(t *testing.T) {
-	r, queries := newTestRouter(t)
+	storageDir := t.TempDir()
+	r, queries := newTestRouterWithStorage(t, storageDir)
 	admin := testutil.CreateTestUser(t, queries, sqlcgen.UserRoleAdministrator)
 	institution := testutil.CreateTestInstitution(t, queries)
 	adminToken := tokenFor(t, admin)
@@ -184,6 +192,19 @@ func TestUploadHandler_ReplacesExistingManual(t *testing.T) {
 	}
 	if filename != "v2.pdf" {
 		t.Errorf("filename = %v, want v2.pdf (latest upload)", filename)
+	}
+	manualsDir := filepath.Join(storageDir, "manuals")
+	files, err := os.ReadDir(manualsDir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files after replacement = %v, err = %v, want only the current PDF", files, err)
+	}
+	rec := doJSON(t, r, http.MethodDelete, "/manuals/"+db.UUIDToString(institution.ID), adminToken, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	files, err = os.ReadDir(manualsDir)
+	if err != nil || len(files) != 0 {
+		t.Fatalf("files after deletion = %v, err = %v, want no PDFs", files, err)
 	}
 }
 

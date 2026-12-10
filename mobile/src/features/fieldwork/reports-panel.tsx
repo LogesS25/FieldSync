@@ -10,6 +10,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { LabeledInput } from '@/components/ui/labeled-input';
 import { LoadingState } from '@/components/ui/loading-state';
 import { PrimaryButton } from '@/components/ui/primary-button';
+import { SectionTitle } from '@/components/ui/section-title';
 import { consolidatedReportSchema, type ConsolidatedReportFormValues } from '@/features/fieldwork/schemas';
 import { ApiError } from '@/lib/api-client';
 import * as reportsService from '@/services/reports';
@@ -27,6 +28,10 @@ export function ReportsPanel() {
   const { data: report, isLoading, isError, refetch } = useQuery({
     queryKey: ['consolidated-report', 'me'],
     queryFn: reportsService.getMyConsolidatedReport,
+  });
+  const { data: deadline, isError: deadlineError, refetch: retryDeadline } = useQuery({
+    queryKey: ['consolidated-report', 'deadline'],
+    queryFn: reportsService.getConsolidatedReportDeadline,
   });
 
   const {
@@ -47,7 +52,7 @@ export function ReportsPanel() {
 
   const resubmitMutation = useMutation({
     mutationFn: (values: ConsolidatedReportFormValues) =>
-      reportsService.resubmitConsolidatedReport(report!.id, values.summary),
+      reportsService.resubmitConsolidatedReport(report!.id, values.summary, report!.revision),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['consolidated-report', 'me'] });
     },
@@ -59,12 +64,14 @@ export function ReportsPanel() {
   const isRejected = report && (report.agencyStatus === 'rejected' || report.facultyStatus === 'rejected');
 
   return (
-    <View>
-      <Text className="mb-4 text-sm leading-5 text-slate-500">
-        One report covers your whole fieldwork period. It can&apos;t be edited once submitted, and your agency
-        supervisor reviews it before your faculty supervisor does.
-      </Text>
-
+    <View className="w-full max-w-[760px]">
+      <SectionTitle title="Consolidated report" description="Submit one summary for your practicum. Agency reviews first, then faculty." />
+      {deadlineError ? <ErrorState title="Could not load the submission deadline" onRetry={() => retryDeadline()} /> : null}
+      {deadline?.deadline ? (
+        <Text className="mb-3 rounded-xl bg-brand-50 p-3 text-sm text-slate-800">
+          Submission deadline: {new Date(deadline.deadline).toLocaleString()}
+        </Text>
+      ) : null}
       {isLoading ? (
         <LoadingState />
       ) : isError ? (
@@ -72,7 +79,7 @@ export function ReportsPanel() {
       ) : report ? (
         <View className="gap-4">
           <Card>
-            <View className="mb-3 flex-row gap-2">
+            <View className="mb-3 flex-row flex-wrap gap-2">
               <Badge label={`Agency: ${report.agencyStatus}`} tone={STATUS_TONE[report.agencyStatus]} />
               <Badge label={`Faculty: ${report.facultyStatus}`} tone={STATUS_TONE[report.facultyStatus]} />
             </View>
@@ -81,10 +88,13 @@ export function ReportsPanel() {
 
           {isRejected ? (
             <Card>
-              <Text className="mb-1 text-base font-semibold text-slate-900">Resubmit Report</Text>
+              <Text className="mb-1 text-base font-semibold text-slate-900">Resubmit report</Text>
               <Text className="mb-3 text-sm text-slate-500">
                 Your report was rejected. Update your summary and resubmit for review.
               </Text>
+              {report.rejectionComment ? (
+                <Text className="mb-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{report.rejectionComment}</Text>
+              ) : null}
               <Controller
                 control={control}
                 name="summary"
@@ -112,7 +122,7 @@ export function ReportsPanel() {
                 </View>
               ) : null}
               <PrimaryButton
-                label="Resubmit Report"
+                label="Resubmit report"
                 onPress={onResubmit}
                 disabled={resubmitMutation.isPending}
                 loading={resubmitMutation.isPending}
@@ -142,8 +152,8 @@ export function ReportsPanel() {
             <View className="mb-4 flex-row items-center gap-2 rounded-xl bg-rose-50 px-4 py-3">
               <Ionicons name="alert-circle-outline" size={16} color="#e11d48" />
               <Text className="flex-1 text-sm text-rose-600">
-                {mutation.error instanceof ApiError && mutation.error.status === 409
-                  ? 'A report has already been submitted, or you have no active practicum.'
+                {mutation.error instanceof ApiError && mutation.error.status < 500
+                  ? mutation.error.message
                   : 'Something went wrong. Please try again.'}
               </Text>
             </View>

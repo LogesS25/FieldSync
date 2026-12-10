@@ -1,21 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { LoadingState } from '@/components/ui/loading-state';
-import { PrimaryButton } from '@/components/ui/primary-button';
+import { SectionTitle } from '@/components/ui/section-title';
+import { ReviewActions } from '@/features/fieldwork/review-actions';
+import { ReviewRecordHeading, useAssignedStudentNames } from '@/features/fieldwork/review-record';
+import { ApiError } from '@/lib/api-client';
 import { openAuthenticatedFile } from '@/lib/open-file';
 import * as dailyReportsService from '@/services/dailyreports';
 import { useAuthStore } from '@/stores/auth-store';
+import type { ReportReview } from '@/types/fieldwork';
 import type { DailyReport } from '@/types/dailyreport';
 
 export function DailyReportsReviewPanel() {
   const queryClient = useQueryClient();
+  const studentNames = useAssignedStudentNames();
   const accessToken = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
+  const [failedPreviewID, setFailedPreviewID] = useState<string | null>(null);
   const isAgency = user?.role === 'agency_supervisor';
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -24,27 +31,29 @@ export function DailyReportsReviewPanel() {
   });
 
   const mutation = useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'rejected' }) =>
+    mutationFn: ({ id, ...review }: ReportReview & { id: string }) =>
       isAgency
-        ? dailyReportsService.agencyReviewDailyReport(id, decision)
-        : dailyReportsService.facultyReviewDailyReport(id, decision),
+        ? dailyReportsService.agencyReviewDailyReport(id, review)
+        : dailyReportsService.facultyReviewDailyReport(id, review),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['daily-reports', 'pending'] }),
   });
 
   const viewFile = async (report: DailyReport) => {
     if (!accessToken) return;
+    setFailedPreviewID(null);
     try {
       await openAuthenticatedFile(dailyReportsService.dailyReportFileUrl(report.id), accessToken, report.filename);
     } catch {
-      // Best-effort viewer — a failed open isn't worth a blocking error UI.
+      setFailedPreviewID(report.id);
     }
   };
 
   return (
-    <View>
-      <Text className="mb-4 text-sm leading-5 text-slate-500">
-        {isAgency ? 'Review before the faculty supervisor does.' : 'Already approved by the agency supervisor.'}
-      </Text>
+    <View className="w-full max-w-[800px]">
+      <SectionTitle
+        title="Daily report queue"
+        description={isAgency ? 'Review each submission before it goes to faculty.' : 'These submissions have already been approved by the agency supervisor.'}
+      />
 
       {isLoading ? (
         <LoadingState />
@@ -60,31 +69,30 @@ export function DailyReportsReviewPanel() {
         <View className="gap-3">
           {data.map((report) => (
             <Card key={report.id}>
-              <Text className="mb-1 font-medium text-slate-800">{report.reportDate}</Text>
+              <ReviewRecordHeading studentName={studentNames.get(report.practicumId)} detail={report.reportDate} />
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${report.filename}`}
                 onPress={() => viewFile(report)}
                 className="mb-3 flex-row items-center gap-1.5 self-start active:opacity-70"
               >
-                <Ionicons name="document-attach-outline" size={14} color="#4f46e5" />
-                <Text className="text-sm font-medium text-brand-600">{report.filename}</Text>
+                <Ionicons name="document-attach-outline" size={14} color="#2d604a" />
+                <Text numberOfLines={2} className="shrink text-sm font-medium text-brand-600">{report.filename}</Text>
               </Pressable>
-              <View className="flex-row gap-3">
-                <View className="flex-1">
-                  <PrimaryButton
-                    label="Approve"
-                    onPress={() => mutation.mutate({ id: report.id, decision: 'approved' })}
-                    disabled={mutation.isPending}
-                  />
-                </View>
-                <View className="flex-1">
-                  <PrimaryButton
-                    label="Reject"
-                    variant="danger"
-                    onPress={() => mutation.mutate({ id: report.id, decision: 'rejected' })}
-                    disabled={mutation.isPending}
-                  />
-                </View>
-              </View>
+              {failedPreviewID === report.id ? (
+                <Text accessibilityRole="alert" className="mb-3 text-sm text-rose-700">Could not open this PDF. Try again.</Text>
+              ) : null}
+              {mutation.isError && mutation.variables?.id === report.id ? (
+                <Text accessibilityRole="alert" className="mb-3 text-sm text-rose-700">
+                  {mutation.error instanceof ApiError && mutation.error.status < 500
+                    ? mutation.error.message : 'Could not save this review. Please try again.'}
+                </Text>
+              ) : null}
+              <ReviewActions
+                key={report.revision}
+                pending={mutation.isPending}
+                onReview={(decision, comment) => mutation.mutate({ id: report.id, revision: report.revision, decision, comment })}
+              />
             </Card>
           ))}
         </View>
